@@ -1,0 +1,62 @@
+// ============================================================
+// settings_app.h — settings application
+// ============================================================
+#pragma once
+
+#include <Adafruit_GFX.h>
+
+#include "apps/app.h"
+#include "os_core/settings_store.h"
+
+namespace os {
+
+enum class SettingsItem : uint8_t {
+  CONTRAST = 0,
+  SLEEP_TIMEOUT,
+  AUTO_EMOTIONS,
+  ABOUT,
+  COUNT
+};
+
+// Settings UI logic (pure): TAP advances the item, UP/DOWN move the
+// item, HOLD (shell) exits, and adjustments use UP/DOWN on the selected
+// item. Host-testable.
+class SettingsModel {
+ public:
+  void reset() { item_ = SettingsItem::CONTRAST; }
+  void next() { item_ = (SettingsItem)(((uint8_t)item_ + 1) % (uint8_t)SettingsItem::COUNT); }
+  void prev() {
+    item_ = (SettingsItem)(((uint8_t)item_ + (uint8_t)SettingsItem::COUNT - 1) %
+                           (uint8_t)SettingsItem::COUNT);
+  }
+  SettingsItem current() const { return item_; }
+  static const char* label(SettingsItem item);
+
+ private:
+  SettingsItem item_ = SettingsItem::CONTRAST;
+};
+
+class SettingsApp : public App {
+ public:
+  SettingsApp(SettingsStore* store) : store_(store) {}
+  const char* id() const override { return "settings"; }
+  const char* title() const override { return "Settings"; }
+  void begin() override;
+  void update(uint32_t now, hal::InputEvent ev) override;
+  void draw(Adafruit_GFX& gfx) override;
+
+  bool dirty() const { return dirty_; }          // shell persists + applies
+  const OsSettings& settings() const { return settings_; }
+  void setSettings(const OsSettings& s);         // shell loads current values
+  const SettingsModel& model() const { return model_; }
+
+ private:
+  void adjust(int8_t dir);                       // adjust current item
+  SettingsStore* store_;
+  OsSettings settings_{};
+  SettingsModel model_;
+  bool dirty_;
+  bool aboutPage_;
+};
+
+}  // namespace os
