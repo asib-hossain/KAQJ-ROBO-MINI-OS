@@ -1,0 +1,10 @@
+{
+  "_comment": "Single source of truth for device identity and branding. Changing this file NEVER requires modifying OS core, HAL, navigation, apps or drivers: run scripts/generate_config_headers.py (or just rebuild — the PlatformIO pre-script does it automatically) and recompile.",
+  "BRAND_NAME": "KAQJ ROBO",
+  "BRAND_SHORT_NAME": "KAQJ",
+  "ROBOT_MODEL_NAME": "QUBI",
+  "DEVICE_NAME": "QUBI-01",
+  "BRAND_LOGO": "default",
+  "BOOT_SCREEN_TEXT": "KAQJ ROBO",
+  "HOME_SCREEN_THEME": "classic-dark"
+}
