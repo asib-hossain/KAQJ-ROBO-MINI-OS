@@ -25,6 +25,7 @@ docs/
   M1-VERIFICATION.md          ← build/test results, honest status
   LIMITATIONS.md              ← what is NOT yet proven
   BOARD-SUPPORT.md            ← board targets and validation status
+  BUILD-AND-SIMULATION.md     ← downloadable BIN artifacts + Wokwi instructions
 scripts/
   generate_config_headers.py  ← brand.json + profiles → generated C++ headers
   verify_config.py            ← proves the brand-independence constraint
@@ -56,8 +57,12 @@ cd firmware && pio run -e c3-ssd1306 -t upload -t monitor
 # Serial: 115200 baud, Newline
 ```
 
-Simulation (Wokwi): build `c3-ssd1306`, then open
-`simulation/c3-ssd1306/diagram.json` in Wokwi.
+## Download a BIN and run simulation
+
+See [docs/BUILD-AND-SIMULATION.md](docs/BUILD-AND-SIMULATION.md).
+Feature-branch CI publishes a separate downloadable artifact for each of the
+eight board/display targets. The C3 + SSD1306 artifact also contains the
+currently validated Wokwi simulation bundle.
 
 ## Board support
 
