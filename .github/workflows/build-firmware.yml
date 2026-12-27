@@ -33,16 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - c3-ssd1306
-          - c3-sh1106
-          - c3-super-mini-ssd1306
-          - c3-super-mini-sh1106
-          - esp32-devkit-v1-ssd1306
-          - esp32-devkit-v1-sh1106
-          - s3-ssd1306
-          - s3-sh1106
-    if: ${{ github.event_name != 'workflow_dispatch' || matrix.target == inputs.target }}
+        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target) || '["c3-ssd1306","c3-sh1106","c3-super-mini-ssd1306","c3-super-mini-sh1106","esp32-devkit-v1-ssd1306","esp32-devkit-v1-sh1106","s3-ssd1306","s3-sh1106"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -83,15 +74,15 @@ jobs:
           EOF
           cat > dist/simulation/README.txt <<'EOF'
           OOFROBOT MINI OS — Wokwi simulation bundle
-          
+
           This simulation bundle is validated for ESP32-C3 DevKitM-1 + SSD1306.
           Install the Wokwi VS Code extension or Wokwi CLI, open this folder as
           the Wokwi project, and start the simulation.
-          
+
           Wokwi CLI requires your own Wokwi account/token. This package does not
           contain credentials. The simulation uses diagram.json and the matching
           firmware.bin + firmware.elf from this same build.
-          
+
           Serial monitor: 115200 baud, newline.
           EOF
 
