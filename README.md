@@ -1,4 +1,4 @@
-# MINI OS — Brand-Independent Robot Operating System (M1)
+# OOFROBOT MINI OS — Brand-Independent Robot Operating System (M1)
 
 A small, offline-first robot OS for ESP32-C3 / ESP32-S3 boards with SSD1306
 or SH1106 OLED displays. The OS core, HAL, apps and drivers are
@@ -6,7 +6,7 @@ or SH1106 OLED displays. The OS core, HAL, apps and drivers are
 screen text and home theme live in one configuration file and never in the
 source code.
 
-Current default identity (from `config/brand.json`): brand **KAQJ ROBO**,
+Current default identity (from `config/brand.json`): brand **OOFROBOT**,
 model **QUBI** — changeable without touching OS code (see below).
 
 ## Repository layout
