@@ -1,0 +1,29 @@
+{
+  "boardId": "s3-ssd1306",
+  "chip": "esp32-s3",
+  "flashBytes": 8388608,
+  "display": {
+    "driver": "ssd1306",
+    "width": 128,
+    "height": 64,
+    "i2cAddress": "0x3C"
+  },
+  "i2c": {
+    "sda": 8,
+    "scl": 9
+  },
+  "touch": {
+    "type": "digital",
+    "pin": 6,
+    "activeLevel": 1
+  },
+  "gyro": {
+    "present": false,
+    "driver": "none",
+    "i2cAddress": "0x68"
+  },
+  "status": {
+    "pins": "PROVISIONAL / HARDWARE-PENDING (promotion requires HW-0 + HW-3 evidence)",
+    "hardwareValidation": "COMPILE-VERIFIED; build/QEMU/Wokwi results never promote the pin map"
+  }
+}

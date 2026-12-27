@@ -1,0 +1,10 @@
+# PlatformIO build outputs
+firmware/.pio/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS noise
+.DS_Store
+Thumbs.db

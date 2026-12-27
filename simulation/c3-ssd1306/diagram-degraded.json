@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "author": "M1 OS degraded-path harness (no display, no touch — RT-4 equivalent)",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-c3-devkitm-1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    }
+  ],
+  "connections": []
+}

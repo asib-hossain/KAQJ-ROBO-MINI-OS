@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "author": "M1 OS simulation harness (c3-ssd1306)",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-c3-devkitm-1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-ssd1306",
+      "id": "oled",
+      "top": 120,
+      "left": 220,
+      "attrs": { "size": "128x64" }
+    },
+    {
+      "type": "wokwi-ttp223",
+      "id": "touch",
+      "top": -40,
+      "left": 260,
+      "attrs": { "activeHigh": "1" }
+    }
+  ],
+  "connections": [
+    [ "oled:GND", "esp:GND.1", "black", [] ],
+    [ "oled:VCC", "esp:3V3", "red", [] ],
+    [ "oled:SCL", "esp:5", "gold", [] ],
+    [ "oled:SDA", "esp:4", "orange", [] ],
+    [ "touch:GND", "esp:GND.2", "black", [] ],
+    [ "touch:VCC", "esp:3V3", "red", [] ],
+    [ "touch:OUT", "esp:6", "cyan", [] ]
+  ]
+}
