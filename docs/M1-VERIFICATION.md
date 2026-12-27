@@ -101,3 +101,22 @@ pio run -e c3-sh1106 -e s3-ssd1306 -e s3-sh1106
 
 Optional simulation (Owner): build `c3-ssd1306`, then open
 `simulation/c3-ssd1306/diagram.json` in Wokwi.
+
+
+## 7. Branding update after the original M1 verification
+
+The original build and host-test results above were recorded before the official
+OOFROBOT branding update. The following files have since been updated on the
+feature branch:
+
+- `config/brand.json`: official brand and short name are now `OOFROBOT`;
+  robot model remains `QUBI`.
+- `firmware/include/os_config/brand_config_gen.h`: regenerated defaults
+  reflect `OOFROBOT`.
+- `README.md` and `docs/REBRANDING-GUIDE.md`: current public-facing brand
+  references now use `OOFROBOT`.
+
+**Post-update validation is pending.** Re-run
+`python3 scripts/verify_config.py`, all 186 host tests, and all four
+PlatformIO targets against the updated branch before treating the original
+results as current. No physical hardware or Wokwi validation is claimed here.
