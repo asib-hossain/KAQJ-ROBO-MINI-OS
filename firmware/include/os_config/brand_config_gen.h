@@ -15,11 +15,11 @@
 namespace brand {
 
 // OS name is composed from the brand name only (never hardcoded elsewhere).
-inline constexpr const char* BRAND_NAME                           = "KAQJ ROBO";
-inline constexpr const char* BRAND_SHORT_NAME                     = "KAQJ";
+inline constexpr const char* BRAND_NAME                           = "OOFROBOT";
+inline constexpr const char* BRAND_SHORT_NAME                     = "OOFROBOT";
 inline constexpr const char* ROBOT_MODEL_NAME                     = "QUBI";
 inline constexpr const char* DEVICE_NAME                          = "QUBI-01";
 inline constexpr const char* BRAND_LOGO                           = "default";  // asset id in brand_logo_assets.cpp registry
-inline constexpr const char* BOOT_SCREEN_TEXT                     = "KAQJ ROBO";
+inline constexpr const char* BOOT_SCREEN_TEXT                     = "OOFROBOT";
 inline constexpr const char* HOME_SCREEN_THEME                    = "classic-dark";  // theme id resolved by ui/theme
 }  // namespace brand
