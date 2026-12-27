@@ -40,6 +40,23 @@ void run_profile_tests() {
   CHECK(hw::profiles::PROFILE_S3_SH1106.sda == 8 &&
         hw::profiles::PROFILE_S3_SH1106.scl == 9);
 
+  // ---- ESP32-C3 Super Mini ----
+  CHECK(strcmp(hw::profiles::PROFILE_C3_SUPER_MINI_SSD1306.boardId,
+               "c3-super-mini-ssd1306") == 0);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SSD1306.chip == hw::ChipFamily::ESP32_C3);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SSD1306.sda == 4);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SSD1306.scl == 5);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106.display == hw::DisplayDriver::SH1106);
+
+  // ---- Classic ESP32 DevKit V1 / WROOM-32 ----
+  CHECK(strcmp(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SSD1306.boardId,
+               "esp32-devkit-v1-ssd1306") == 0);
+  CHECK(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SSD1306.chip == hw::ChipFamily::ESP32);
+  CHECK(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SSD1306.sda == 21);
+  CHECK(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SSD1306.scl == 22);
+  CHECK(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SSD1306.touchPin == 27);
+  CHECK(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SH1106.display == hw::DisplayDriver::SH1106);
+
   // S3 pin maps must carry the PROVISIONAL marker until HW evidence.
   CHECK(strstr(hw::profiles::PROFILE_S3_SSD1306.pinStatus, "PROVISIONAL") !=
         nullptr);

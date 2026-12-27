@@ -1,0 +1,95 @@
+name: build-firmware
+
+on:
+  push:
+    branches:
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Choose the exact board + OLED combination"
+        required: true
+        type: choice
+        options:
+          - c3-ssd1306
+          - c3-sh1106
+          - c3-super-mini-ssd1306
+          - c3-super-mini-sh1106
+          - esp32-devkit-v1-ssd1306
+          - esp32-devkit-v1-sh1106
+          - s3-ssd1306
+          - s3-sh1106
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target) || '["c3-ssd1306","c3-sh1106","c3-super-mini-ssd1306","c3-super-mini-sh1106","esp32-devkit-v1-ssd1306","esp32-devkit-v1-sh1106","s3-ssd1306","s3-sh1106"]') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio==6.2.0
+
+      - name: Verify configuration
+        run: python scripts/verify_config.py
+
+      - name: Build selected firmware
+        run: pio run -d firmware -e "${{ matrix.target }}"
+
+      - name: Prepare firmware download
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "firmware/.pio/build/${{ matrix.target }}/firmware.bin" dist/firmware.bin
+          cp "firmware/.pio/build/${{ matrix.target }}/firmware.elf" dist/firmware.elf
+          printf 'Target: %s\\nCommit: %s\\n' "${{ matrix.target }}" "${GITHUB_SHA}" > dist/BUILD-INFO.txt
+
+      - name: Add Wokwi simulation bundle (C3 + SSD1306 only)
+        if: matrix.target == 'c3-ssd1306'
+        shell: bash
+        run: |
+          mkdir -p dist/simulation
+          cp simulation/c3-ssd1306/diagram.json dist/simulation/diagram.json
+          cat > dist/simulation/wokwi.toml <<'EOF'
+          [wokwi]
+          version = 1
+          elf = "../firmware.elf"
+          firmware = "../firmware.bin"
+          EOF
+          cat > dist/simulation/README.txt <<'EOF'
+          OOFROBOT MINI OS — Wokwi simulation bundle
+
+          This simulation bundle is validated for ESP32-C3 DevKitM-1 + SSD1306.
+          Install the Wokwi VS Code extension or Wokwi CLI, open this folder as
+          the Wokwi project, and start the simulation.
+
+          Wokwi CLI requires your own Wokwi account/token. This package does not
+          contain credentials. The simulation uses diagram.json and the matching
+          firmware.bin + firmware.elf from this same build.
+
+          Serial monitor: 115200 baud, newline.
+          EOF
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,29 @@
+{
+  "boardId": "esp32-devkit-v1-ssd1306",
+  "chip": "esp32",
+  "flashBytes": 4194304,
+  "display": {
+    "driver": "ssd1306",
+    "width": 128,
+    "height": 64,
+    "i2cAddress": "0x3C"
+  },
+  "i2c": {
+    "sda": 21,
+    "scl": 22
+  },
+  "touch": {
+    "type": "digital",
+    "pin": 27,
+    "activeLevel": 1
+  },
+  "gyro": {
+    "present": false,
+    "driver": "none",
+    "i2cAddress": "0x68"
+  },
+  "status": {
+    "pins": "COMMON DEVKIT V1 DEFAULT (GPIO21/22 I2C, GPIO27 TTP223); HARDWARE-PENDING",
+    "hardwareValidation": "CONFIGURED ONLY; exact WROOM module flash and physical wiring not validated"
+  }
+}

@@ -61,8 +61,7 @@ consistency. The scan is also wired into the host test entry point
 PlatformIO + pioarduino platform (ESP-IDF 5.5.x libs / arduino-esp32 3.3.13
 line, Adafruit_GFX 1.12.6 + Adafruit_BusIO 1.17.4 per the pinned M1
 toolchain family). Library versions are pinned in `firmware/platformio.ini`.
-All four targets compile from one source tree; only `-DOS_PROFILE_***`
-flags differ. A PlatformIO pre-build hook (`scripts/pio_gen_config.py`)
+Eight targets are configured across classic ESP32, ESP32-C3 (including the Super Mini board alias), and ESP32-S3. All targets compile from one source tree; only the compile-time hardware profile differs. A PlatformIO pre-build hook (`scripts/pio_gen_config.py`)
 regenerates both headers from the JSON before every build.
 
 ## 3. Forward compatibility with the recorded future requirements

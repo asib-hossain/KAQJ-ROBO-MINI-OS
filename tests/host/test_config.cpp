@@ -16,19 +16,19 @@
 
 void run_config_tests() {
   // ---- 1. Generated brand constants (defaults from config/brand.json) ----
-  CHECK(strcmp(brand::BRAND_NAME, "KAQJ ROBO") == 0);
-  CHECK(strcmp(brand::BRAND_SHORT_NAME, "KAQJ") == 0);
+  CHECK(strcmp(brand::BRAND_NAME, "OOFROBOT") == 0);
+  CHECK(strcmp(brand::BRAND_SHORT_NAME, "OOFROBOT") == 0);
   CHECK(strcmp(brand::ROBOT_MODEL_NAME, "QUBI") == 0);
   CHECK(strcmp(brand::DEVICE_NAME, "QUBI-01") == 0);
   CHECK(strcmp(brand::BRAND_LOGO, "default") == 0);
-  CHECK(strcmp(brand::BOOT_SCREEN_TEXT, "KAQJ ROBO") == 0);
+  CHECK(strcmp(brand::BOOT_SCREEN_TEXT, "OOFROBOT") == 0);
   CHECK(strcmp(brand::HOME_SCREEN_THEME, "classic-dark") == 0);
 
   // ---- 2. Composed identity ----
   const brand::BrandIdentity& id = brand::identity();
-  CHECK(id.osName != nullptr && strcmp(id.osName, "KAQJ ROBO OS") == 0);
+  CHECK(id.osName != nullptr && strcmp(id.osName, "OOFROBOT OS") == 0);
   CHECK(id.modelFullName != nullptr &&
-        strcmp(id.modelFullName, "KAQJ ROBO QUBI") == 0);
+        strcmp(id.modelFullName, "OOFROBOT QUBI") == 0);
 
   // ---- 3. Logo registry ----
   CHECK(id.logo != nullptr);
@@ -50,8 +50,8 @@ void run_config_tests() {
   const device::DeviceIdentity dev = device::make(mac);
   CHECK(dev.brand == &id);
   CHECK(strcmp(dev.deviceId, "AA:BB:CC:DD:EE:FF") == 0);
-  CHECK(strcmp(dev.osName, "KAQJ ROBO OS") == 0);
-  CHECK(strcmp(dev.modelFullName, "KAQJ ROBO QUBI") == 0);
+  CHECK(strcmp(dev.osName, "OOFROBOT OS") == 0);
+  CHECK(strcmp(dev.modelFullName, "OOFROBOT QUBI") == 0);
 
   const uint8_t mac2[6] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06};
   const device::DeviceIdentity dev2 = device::make(mac2);

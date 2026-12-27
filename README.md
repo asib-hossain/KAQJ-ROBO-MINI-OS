@@ -1,6 +1,6 @@
 # OOFROBOT MINI OS — Brand-Independent Robot Operating System (M1)
 
-A small, offline-first robot OS for ESP32-C3 / ESP32-S3 boards with SSD1306
+A small, offline-first robot OS for classic ESP32 / ESP32-C3 / ESP32-S3 boards with SSD1306
 or SH1106 OLED displays. The OS core, HAL, apps and drivers are
 **brand-independent**: brand name, model name, device name, logo, boot
 screen text and home theme live in one configuration file and never in the
@@ -16,7 +16,7 @@ config/
   brand.json                  ← DEVICE IDENTITY & BRANDING (single source of truth)
   profiles/*.json             ← hardware profiles (chip, display, pins, touch, gyro)
 firmware/
-  platformio.ini              ← 4 board targets: c3|s3 × ssd1306|sh1106
+  platformio.ini              ← 8 board/display targets across classic ESP32, C3 and S3
   include/, src/              ← OS core, HAL, UI, apps (brand-free, scanned)
 docs/
   ARCHITECTURE.md             ← module separation map + enforcement
@@ -24,6 +24,8 @@ docs/
   BOOT-AND-SERIAL-CONTRACT.md ← 8-step boot anchors, feature list, serial protocol
   M1-VERIFICATION.md          ← build/test results, honest status
   LIMITATIONS.md              ← what is NOT yet proven
+  BOARD-SUPPORT.md            ← board targets and validation status
+  BUILD-AND-SIMULATION.md     ← downloadable BIN artifacts + Wokwi instructions
 scripts/
   generate_config_headers.py  ← brand.json + profiles → generated C++ headers
   verify_config.py            ← proves the brand-independence constraint
@@ -44,7 +46,9 @@ bash tests/host/run_host_tests.sh
 
 # 3. firmware build (default: c3-ssd1306; add -e <target> for others)
 cd firmware && pio run
-pio run -e c3-sh1106 -e s3-ssd1306 -e s3-sh1106
+pio run -e c3-sh1106 -e c3-super-mini-ssd1306 -e c3-super-mini-sh1106
+pio run -e esp32-devkit-v1-ssd1306 -e esp32-devkit-v1-sh1106
+pio run -e s3-ssd1306 -e s3-sh1106
 ```
 
 Flash + monitor (hardware):
@@ -53,8 +57,16 @@ cd firmware && pio run -e c3-ssd1306 -t upload -t monitor
 # Serial: 115200 baud, Newline
 ```
 
-Simulation (Wokwi): build `c3-ssd1306`, then open
-`simulation/c3-ssd1306/diagram.json` in Wokwi.
+## Download a BIN and run simulation
+
+See [docs/BUILD-AND-SIMULATION.md](docs/BUILD-AND-SIMULATION.md).
+Feature-branch CI publishes a separate downloadable artifact for each of the
+eight board/display targets. The C3 + SSD1306 artifact also contains the
+currently validated Wokwi simulation bundle.
+
+## Board support
+
+See [docs/BOARD-SUPPORT.md](docs/BOARD-SUPPORT.md) for target IDs, wiring defaults, and validation status.
 
 ## Changing the brand or robot model
 

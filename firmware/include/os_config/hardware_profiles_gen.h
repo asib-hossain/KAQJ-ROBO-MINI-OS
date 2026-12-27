@@ -63,6 +63,102 @@ static constexpr HardwareProfile PROFILE_C3_SSD1306 = {
   /* hwStatus       */ "SIMULATION-VERIFIED; physical ESP32-C3-MINI-1 pending (HW-*)",
 };
 
+// boardId: c3-super-mini-sh1106
+// pins status:      OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); HARDWARE-PENDING
+// hw validation:    CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated
+static constexpr HardwareProfile PROFILE_C3_SUPER_MINI_SH1106 = {
+  /* boardId        */ "c3-super-mini-sh1106",
+  /* chip           */ ChipFamily::ESP32_C3,
+  /* chipName       */ "ESP32-C3",
+  /* flashBytes     */ 4194304u,
+  /* display        */ DisplayDriver::SH1106,
+  /* displayWidth   */ 128u,
+  /* displayHeight  */ 64u,
+  /* i2cAddress     */ 0x3Cu,
+  /* sda            */ 4,
+  /* scl            */ 5,
+  /* touch          */ TouchType::DIGITAL,
+  /* touchPin       */ 6,
+  /* touchActive    */ 1u,
+  /* gyroPresent    */ false,
+  /* gyroDriver     */ "none",
+  /* gyroI2cAddr    */ 0x68u,
+  /* pinStatus      */ "OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); HARDWARE-PENDING",
+  /* hwStatus       */ "CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated",
+};
+
+// boardId: c3-super-mini-ssd1306
+// pins status:      OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); HARDWARE-PENDING
+// hw validation:    CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated
+static constexpr HardwareProfile PROFILE_C3_SUPER_MINI_SSD1306 = {
+  /* boardId        */ "c3-super-mini-ssd1306",
+  /* chip           */ ChipFamily::ESP32_C3,
+  /* chipName       */ "ESP32-C3",
+  /* flashBytes     */ 4194304u,
+  /* display        */ DisplayDriver::SSD1306,
+  /* displayWidth   */ 128u,
+  /* displayHeight  */ 64u,
+  /* i2cAddress     */ 0x3Cu,
+  /* sda            */ 4,
+  /* scl            */ 5,
+  /* touch          */ TouchType::DIGITAL,
+  /* touchPin       */ 6,
+  /* touchActive    */ 1u,
+  /* gyroPresent    */ false,
+  /* gyroDriver     */ "none",
+  /* gyroI2cAddr    */ 0x68u,
+  /* pinStatus      */ "OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); HARDWARE-PENDING",
+  /* hwStatus       */ "CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated",
+};
+
+// boardId: esp32-devkit-v1-sh1106
+// pins status:      COMMON DEVKIT V1 DEFAULT (GPIO21/22 I2C, GPIO27 TTP223); HARDWARE-PENDING
+// hw validation:    CONFIGURED ONLY; exact WROOM module flash and physical wiring not validated
+static constexpr HardwareProfile PROFILE_ESP32_DEVKIT_V1_SH1106 = {
+  /* boardId        */ "esp32-devkit-v1-sh1106",
+  /* chip           */ ChipFamily::ESP32,
+  /* chipName       */ "ESP32",
+  /* flashBytes     */ 4194304u,
+  /* display        */ DisplayDriver::SH1106,
+  /* displayWidth   */ 128u,
+  /* displayHeight  */ 64u,
+  /* i2cAddress     */ 0x3Cu,
+  /* sda            */ 21,
+  /* scl            */ 22,
+  /* touch          */ TouchType::DIGITAL,
+  /* touchPin       */ 27,
+  /* touchActive    */ 1u,
+  /* gyroPresent    */ false,
+  /* gyroDriver     */ "none",
+  /* gyroI2cAddr    */ 0x68u,
+  /* pinStatus      */ "COMMON DEVKIT V1 DEFAULT (GPIO21/22 I2C, GPIO27 TTP223); HARDWARE-PENDING",
+  /* hwStatus       */ "CONFIGURED ONLY; exact WROOM module flash and physical wiring not validated",
+};
+
+// boardId: esp32-devkit-v1-ssd1306
+// pins status:      COMMON DEVKIT V1 DEFAULT (GPIO21/22 I2C, GPIO27 TTP223); HARDWARE-PENDING
+// hw validation:    CONFIGURED ONLY; exact WROOM module flash and physical wiring not validated
+static constexpr HardwareProfile PROFILE_ESP32_DEVKIT_V1_SSD1306 = {
+  /* boardId        */ "esp32-devkit-v1-ssd1306",
+  /* chip           */ ChipFamily::ESP32,
+  /* chipName       */ "ESP32",
+  /* flashBytes     */ 4194304u,
+  /* display        */ DisplayDriver::SSD1306,
+  /* displayWidth   */ 128u,
+  /* displayHeight  */ 64u,
+  /* i2cAddress     */ 0x3Cu,
+  /* sda            */ 21,
+  /* scl            */ 22,
+  /* touch          */ TouchType::DIGITAL,
+  /* touchPin       */ 27,
+  /* touchActive    */ 1u,
+  /* gyroPresent    */ false,
+  /* gyroDriver     */ "none",
+  /* gyroI2cAddr    */ 0x68u,
+  /* pinStatus      */ "COMMON DEVKIT V1 DEFAULT (GPIO21/22 I2C, GPIO27 TTP223); HARDWARE-PENDING",
+  /* hwStatus       */ "CONFIGURED ONLY; exact WROOM module flash and physical wiring not validated",
+};
+
 // boardId: s3-sh1106
 // pins status:      PROVISIONAL / HARDWARE-PENDING (promotion requires HW-0 + HW-3 evidence)
 // hw validation:    COMPILE-VERIFIED / HARDWARE-PENDING

@@ -22,7 +22,19 @@ const char* displayDriverName(DisplayDriver d) {
 
 namespace {
 
-#if defined(OS_PROFILE_C3_SSD1306)
+#if defined(OS_PROFILE_ESP32_DEVKIT_V1_SSD1306)
+static constexpr const HardwareProfile& SELECTED =
+    hw::profiles::PROFILE_ESP32_DEVKIT_V1_SSD1306;
+#elif defined(OS_PROFILE_ESP32_DEVKIT_V1_SH1106)
+static constexpr const HardwareProfile& SELECTED =
+    hw::profiles::PROFILE_ESP32_DEVKIT_V1_SH1106;
+#elif defined(OS_PROFILE_C3_SUPER_MINI_SSD1306)
+static constexpr const HardwareProfile& SELECTED =
+    hw::profiles::PROFILE_C3_SUPER_MINI_SSD1306;
+#elif defined(OS_PROFILE_C3_SUPER_MINI_SH1106)
+static constexpr const HardwareProfile& SELECTED =
+    hw::profiles::PROFILE_C3_SUPER_MINI_SH1106;
+#elif defined(OS_PROFILE_C3_SSD1306)
 static constexpr const HardwareProfile& SELECTED =
     hw::profiles::PROFILE_C3_SSD1306;
 #elif defined(OS_PROFILE_C3_SH1106)

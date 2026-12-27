@@ -1,0 +1,39 @@
+name: firmware-ci
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio==6.2.0
+      - name: Verify configuration
+        run: python scripts/verify_config.py
+      - name: Run host tests
+        run: bash tests/host/run_host_tests.sh
+      - name: Compile all firmware targets
+        working-directory: firmware
+        run: >-
+          pio run
+          -e c3-ssd1306
+          -e c3-sh1106
+          -e c3-super-mini-ssd1306
+          -e c3-super-mini-sh1106
+          -e esp32-devkit-v1-ssd1306
+          -e esp32-devkit-v1-sh1106
+          -e s3-ssd1306
+          -e s3-sh1106

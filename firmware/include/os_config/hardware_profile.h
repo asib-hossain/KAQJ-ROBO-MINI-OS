@@ -20,6 +20,7 @@ enum class DisplayDriver : uint8_t {
 };
 
 enum class ChipFamily : uint8_t {
+  ESP32,
   ESP32_C3,
   ESP32_S3
 };
