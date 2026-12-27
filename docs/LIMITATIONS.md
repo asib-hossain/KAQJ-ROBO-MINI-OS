@@ -27,3 +27,17 @@
 10. **Face geometry is shared across models.** Per-model face packs (a
     future "ERA" face) would extend the branding module the same way logos
     do; not needed for M1's single model.
+
+
+## Board expansion status
+
+The current expansion branch adds profiles for ESP32-C3 Super Mini and
+classic ESP32 DevKit V1 / WROOM-32. They are configured targets only until
+the exact PlatformIO environments compile and the physical board pinouts
+are checked. The C3 Super Mini uses the C3 DevKitM-1 PlatformIO manifest as
+a compatible generic board definition; this does not prove every clone's
+flash size or wiring. See BOARD-SUPPORT.md for the profile matrix.
+
+ESP32-S2, ESP32-C6, ESP32-H2, ESP32-C2, ESP32-C5 and ESP32-P4 are not yet
+claimed as supported. They need separate SoC mappings, framework checks,
+board manifests, pin/flash profiles, and exact build validation.
