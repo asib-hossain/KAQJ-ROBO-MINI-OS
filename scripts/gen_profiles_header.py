@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen_common import (BANNER, OUT_DIR, PROFILES_DIR, check_out, esc, fail,  # noqa: E402
                         parse_addr, write_out)
 
-VALID_CHIPS = {"esp32-c3": "ChipFamily::ESP32_C3", "esp32-s3": "ChipFamily::ESP32_S3"}
+VALID_CHIPS = {"esp32": "ChipFamily::ESP32", "esp32-c3": "ChipFamily::ESP32_C3", "esp32-s3": "ChipFamily::ESP32_S3"}
 VALID_DISPLAYS = {"ssd1306": "DisplayDriver::SSD1306", "sh1106": "DisplayDriver::SH1106"}
 VALID_TOUCH = {"none": "TouchType::NONE", "digital": "TouchType::DIGITAL"}
 
@@ -43,6 +43,10 @@ def load_profile(path):
         for p in pins:
             if 11 <= p <= 17:
                 fail(f"{path.name}: GPIO {p} reserved for internal flash on ESP32-C3")
+    if d["chip"] == "esp32":
+        for p in pins:
+            if 6 <= p <= 11:
+                fail(f"{path.name}: GPIO {p} reserved for SPI flash on ESP32")
     return d
 
 
