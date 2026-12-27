@@ -3,15 +3,14 @@
 Everything identity-related is one JSON file:
 
 ```json
-// config/brand.json
 {
-  "BRAND_NAME":        "KAQJ ROBO",     // boot screen, About, banner
-  "BRAND_SHORT_NAME":  "KAQJ",
-  "ROBOT_MODEL_NAME":  "QUBI",          // face/menu/footer model label
-  "DEVICE_NAME":       "QUBI-01",       // home footer, About page
-  "BRAND_LOGO":        "default",       // asset id in brand_logo_assets.cpp
-  "BOOT_SCREEN_TEXT":  "KAQJ ROBO",
-  "HOME_SCREEN_THEME": "classic-dark"   // theme id in ui/theme.cpp
+  "BRAND_NAME":        "OOFROBOT",
+  "BRAND_SHORT_NAME":  "OOFROBOT",
+  "ROBOT_MODEL_NAME":  "QUBI",
+  "DEVICE_NAME":       "QUBI-01",
+  "BRAND_LOGO":        "default",
+  "BOOT_SCREEN_TEXT":  "OOFROBOT",
+  "HOME_SCREEN_THEME": "classic-dark"
 }
 ```
 
