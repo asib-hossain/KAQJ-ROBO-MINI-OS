@@ -128,6 +128,23 @@ flips the mapping if a mount needs it. Tunables live in `GyroTune`
     (pure decision: `os::decideAppGyroAction`, host-tested); a tilt
     also cannot exit an app — LONG_HOLD still exits, exactly as
     before.
+  - **Same-cycle event priority (0.7.0)**: the executor polls the
+    touch and gyro HALs once per loop, so a release-classified touch
+    gesture (TAP / MEDIUM_HOLD / LONG_HOLD) and a tilt can land in the
+    SAME polling cycle. Because every list screen treats TAP and DOWN
+    as the same action, delivering both meant two navigation actions
+    in one cycle (DOWN + TAP moved two rows; UP + TAP netted zero;
+    DOWN + MEDIUM_HOLD launched the newly highlighted entry). The
+    shared routing layer now resolves the conflict deterministically —
+    pure decision `os::gateGyroForAppCycle` (`shell_nav.cpp`,
+    host-tested): the TOUCH gesture wins the cycle and the tilt is
+    consumed, exactly the priority the MENU else-if chain and the HOME
+    decision already apply. PRESS (the instant contact event — no
+    app-list action) and NONE (an animation tick) never block a tilt,
+    matching the MENU screen. The gate is stateless per cycle:
+    gyro-only and touch-only cycles are byte-identical to the
+    pre-gate behavior, and events arriving in consecutive cycles each
+    act normally.
 - Power manager: a gyro event wakes from soft sleep exactly like a
   touch event (only validated events reach it).
 - **Wake policy (0.7.0 review fix)**: the tilt gesture that wakes the
@@ -171,9 +188,9 @@ partitions), checkpoint vs this branch:
 
 | Target | RAM | Flash (delta) |
 | --- | --- | --- |
-| c3-super-mini-sh1106-passive-buzzer | 43,508 B (13.3%) | 1,483,961 B (75.5%), **+4,354 B** vs checkpoint |
-| c3-super-mini-sh1106 | 43,508 B (13.3%) | 1,483,609 B (75.5%) |
-| c3-ssd1306 (control) | 43,508 B (13.3%) | 1,483,817 B (75.5%) |
+| c3-super-mini-sh1106-passive-buzzer | 43,508 B (13.3%) | 1,484,247 B (75.5%), **+4,640 B** vs checkpoint |
+| c3-super-mini-sh1106 | 43,508 B (13.3%) | 1,484,103 B (75.5%) |
+| c3-ssd1306 (control) | 43,508 B (13.3%) | 1,483,903 B (75.5%) |
 
 Static RAM +8 B vs the checkpoint (the wake-tracking state in
 main.cpp); the `GyroInput` object (including the sampling gate) stays
@@ -183,7 +200,7 @@ the driver is register-level over the existing `Wire`.
 ## 5. Testing status (read before flashing)
 
 **Done (host-verified):**
-- 18,060,840 host assertions pass, 0 failures, including the
+- 18,060,898 host assertions pass, 0 failures, including the
   `tests/host/test_gyro.cpp` suite: calibration mean/variance gate,
   angle math, X-Z plane option, debounce, hysteresis, rate limit,
   motion gate, bias subtraction, orientation/invert mapping, flipped-
@@ -197,7 +214,7 @@ the driver is register-level over the existing `Wire`.
   (one wake gesture = one event, held tilt stays latched, neutral
   re-arm, fresh gesture fires).
 - `tests/host/test_gyro_nav.cpp` — the list-navigation routing suite
-  (133 assertions): root-menu UP/DOWN steps and wrap; Games Hub
+  (191 assertions): root-menu UP/DOWN steps and wrap; Games Hub
   select-list UP/DOWN (select screen only, in-game never, tilt never
   launches); Settings list UP/DOWN (selection only, never adjusts,
   About-page semantics); Timer SET presets UP/DOWN (RUNNING/PAUSED/
@@ -206,8 +223,17 @@ the driver is register-level over the existing `Wire`.
   sustained tilt = exactly one event, rate-limit trim window,
   neutral re-arm; routing: one event = one row); wake-policy
   integration (wake + cooldown tilts reach neither the root menu nor
-  any app list); no root-menu navigation while an app list is active
-  and vice versa; non-list apps never accept gyro nav.
+  any app list; a wake cycle returns the shell to the home face);
+  no root-menu navigation while an app list is active and vice versa;
+  non-list apps never accept gyro nav. Same-cycle priority (§9-§11):
+  the pure `gateGyroForAppCycle` table (touch gesture × tilt
+  combinations); combined touch+gyro cycles through the full routing
+  path for all three list screens (DOWN+TAP = one row, UP+TAP = the
+  tap's one step, DOWN+MEDIUM_HOLD launches the pre-tilt selection
+  unmoved, LONG_HOLD+tilt exits without movement, PRESS+tilt still
+  navigates); consecutive-cycle sequences (no suppression leak, no
+  replay); wake gesture followed by navigation (touch acts in the
+  wake cycle, both channels navigate after the cooldown).
 - `tests/host/test_shell_nav.cpp` gyro integration block + wake
   policy: gyro events open the menu only when `ready()`; the wake-poll
   event and the cooldown window are swallowed; after the cooldown

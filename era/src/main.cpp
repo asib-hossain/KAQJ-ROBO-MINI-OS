@@ -48,7 +48,12 @@
 //                       update() path as touch. Games (in-game) and
 //                       non-list apps never receive gyro events, and
 //                       a tilt can never leak into root-menu
-//                       navigation while an app is active.
+//                       navigation while an app is active. Same-cycle
+//                       priority (0.7.0): a tilt landing in the same
+//                       poll as a release-classified touch gesture is
+//                       consumed — the touch gesture wins (os::
+//                       gateGyroForAppCycle), exactly one navigation
+//                       action per polling cycle.
 //
 // One gesture, one action (0.3.1): every screen transition arms the
 // GestureGate, which swallows the remainder of the entering press
@@ -57,6 +62,8 @@
 // games hub leaked a MEDIUM_HOLD into the hub and instantly launched
 // the first game. Input HALs are still polled exactly once per loop
 // here; PowerManager and the router both consume the same event.
+// 0.7.0: the same contract now also covers the gyro+touch same-cycle
+// conflict on app lists (touch wins, the tilt is consumed that cycle).
 // ============================================================
 #include <Arduino.h>
 
@@ -253,9 +260,22 @@ void handleInput(uint32_t now, hal::InputEvent ev, hal::InputEvent gyroEv) {
   // (gateGyroForNav) has already spent the wake gesture, and the tilt
   // engine's hysteresis + rate limit yield exactly one event per
   // completed tilt — one gesture moves the list exactly one row.
-  if (os::decideAppGyroAction(gyroEv, app->acceptsGyroNav()) ==
+  //
+  // 0.7.0 same-cycle event priority (one gesture, one action): a tilt
+  // landing in the SAME polling cycle as a release-classified touch
+  // gesture would be a SECOND navigation action this cycle (every
+  // list screen treats TAP and DOWN as the same action — two rows
+  // moved, or a selection moved right before a launch). The touch
+  // gesture wins, exactly as on the MENU screen (the else-if chain
+  // runs the gyro row step only when the touch decision was NONE) and
+  // on the HOME screen (every touch event is checked first). The gate
+  // is transparent otherwise: gyro-only and touch-only cycles are
+  // byte-identical to the pre-gate behavior (PRESS and NONE touch
+  // events never block a tilt).
+  const hal::InputEvent appGyroEv = os::gateGyroForAppCycle(ev, gyroEv);
+  if (os::decideAppGyroAction(appGyroEv, app->acceptsGyroNav()) ==
       os::NavAction::APP_GYRO_EVENT) {
-    app->update(now, gyroEv);
+    app->update(now, appGyroEv);
   }
   app->update(now, ev);
   if (app->exitRequested()) {
