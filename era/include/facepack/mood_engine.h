@@ -1,0 +1,338 @@
+// ============================================================
+// mood_engine.h — Era Pet Mood System (0.6.3, pure, host-testable)
+//
+// 0.6.3: Dasai Mochi is the ONLY face engine (the old original Era
+// vector face engine was removed from the firmware). This module is
+// the single expression-selection authority for the robot's face.
+//
+// Gives the Dasai Mochi face pack a calm "pet" personality.
+//
+// Behavior contract (owner spec, 0.6.1 revision — fixes the "stuck"
+// complaint by making the resting face strictly dominant):
+//   Default     — the resting expression (factory: "default", index 0)
+//                 is shown whenever no interaction is happening. The
+//                 robot NEVER cycles a slideshow on its own.
+//   Touch       — EVERY valid touch chooses exactly ONE random
+//                 expression (never the previous shown one, never the
+//                 resting face) and shows it for reactionMs. A new
+//                 touch safely replaces a reaction still playing.
+//                 When the reaction ends the resting face ALWAYS
+//                 comes back — a touch can never chain, loop or latch
+//                 anything (the 0.6.0 greeting chain is removed).
+//   Autonomy    — when calm it occasionally (randomized 30–55 s
+//                 interval) shows one random expression for 2–4 s and
+//                 automatically returns to the resting face. Never
+//                 the same autonomous expression consecutively.
+//                 Autonomous peeks can never start while a user touch
+//                 reaction is playing (touch has strictly higher
+//                 priority) and never interrupt one.
+//   Boredom     — after boredAfterMs (default 30 s) without touch ONE
+//                 brief bored/sleepy expression is shown shortly after
+//                 the threshold (boredFirstMinMs..boredFirstMaxMs);
+//                 further bored peeks stay RARE (boredMinMs..boredMaxMs
+//                 apart). The 0.6.0 every-8–15-s peek machine is gone.
+//   Anger       — after angryAfterMs (default 2 min) the mood enters
+//                 the annoyed "angry" face and stays controlled (no
+//                 peeks, no random looping — only the angry clip
+//                 itself plays, exactly like any shown expression).
+//                 One touch immediately reacts happy/Love and the
+//                 calm Default mood is restored (the inactivity clock
+//                 restarts, so anger can only return after another
+//                 full angryAfterMs of no touch).
+//   Priority    — user touch reaction > autonomous/bored peek; only
+//                 ONE transient expression can play at a time (no
+//                 overlapping mood/animation timers).
+//   Watchdog    — the persistent mood state (phase + resting face +
+//                 inactivity clock) is separate from the displayed
+//                 temporary expression. Every transient is force-
+//                 expired at its scheduled end AND at a hard cap of
+//                 reactionMs + MOOD_TRANSIENT_SLACK_MS — no code path
+//                 can keep a reaction on screen or restart it
+//                 indefinitely (animation "completion" is time-based;
+//                 there is no callback that can re-arm it).
+//   Sound       — short one-shot effects fire only when a reaction or
+//                 mood entry is triggered; idle is silent; nothing
+//                 continuous, nothing per animation frame.
+//
+// All timings live in MoodConfig (single documented table, host-
+// tested, clamped by normalization) — no magic numbers elsewhere.
+//
+// Purity: no Arduino/ESP headers, no heap, no delay(), no RNG hard
+// dependency — randomness is injected through MoodRng (firmware uses
+// the hardware RNG; host tests script it deterministically). The
+// engine is bounded-state (a few dozen bytes) and O(1) per tick.
+// ============================================================
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+namespace facepack {
+
+// Approved 25-expression indexes (wire order of DASAI_EXPRESSION_NAMES).
+constexpr uint8_t MOOD_EXPRESSION_COUNT = 25;
+constexpr uint8_t MOOD_EXPR_DEFAULT = 0;   // "default"
+constexpr uint8_t MOOD_EXPR_SMILE = 1;     // "smile"
+constexpr uint8_t MOOD_EXPR_LOVE = 3;      // "love"
+constexpr uint8_t MOOD_EXPR_ANGRY = 6;     // "angry"
+constexpr uint8_t MOOD_EXPR_SLEEPY = 8;    // "sleepy"
+
+// Hard watchdog cap: a transient may never outlive its scheduled
+// duration by more than this (the scheduler tick granularity is one
+// loop iteration, so a small slack keeps the legal window generous
+// while still guaranteeing "returns to Default").
+constexpr uint32_t MOOD_TRANSIENT_SLACK_MS = 2000;
+
+enum class MoodPhase : uint8_t { CALM = 0, BORED, ANGRY };
+enum class MoodTransient : uint8_t {
+  NONE = 0,        // idle: resting (or angry) face
+  TOUCH_REACT,     // user-triggered reaction (highest priority)
+  AUTO_PEEK,       // autonomous/bored peek (lowest priority)
+  SERIAL_PREVIEW   // serial `face`-protocol preview (0.6.3; same
+                   // transient rules as a touch reaction: one-shot,
+                   // watchdog-bounded, always returns to Default)
+};
+enum class MoodSound : uint8_t {
+  NONE = 0,
+  HAPPY,   // short cute chirp (happy family)
+  LOVE,    // warm little arpeggio
+  ANGRY,   // short low growl burst ("ghar-ghar")
+  SOFT,    // soft low hum (sleepy/sad family)
+  BLIP     // neutral blip (everything else)
+};
+
+// One tone of a mood sound effect. Tiny own struct so this module
+// stays independent of the audio HAL; the shell adapter converts to
+// hal::TuneNote (same fields).
+struct MoodNote {
+  uint16_t hz;  // 0 = silent pause
+  uint16_t ms;  // window length
+};
+
+// Sound effect tables (finite, short, one-shot). Guaranteed by tests:
+// every mood sound has 1..MOOD_SOUND_MAX_NOTES notes, total length
+// <= MOOD_SOUND_MAX_MS and each hz within the AudioOutput range.
+constexpr uint8_t MOOD_SOUND_MAX_NOTES = 3;
+constexpr uint32_t MOOD_SOUND_MAX_MS = 300;
+
+// Touch-reaction pool: every approved expression except the resting
+// "default" face (a reaction must be visible). Reaction and autonomous
+// picks additionally never equal the currently shown expression.
+constexpr uint8_t MOOD_REACTION_POOL[24] = {
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+    14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24};
+constexpr uint8_t MOOD_REACTION_POOL_COUNT = 24;
+
+// Bored peek pool: "bored or sleepy" reads — sleepy / squint /
+// distracted (all from the approved 25; nothing invented).
+constexpr uint8_t MOOD_BORED_POOL[3] = {8, 9, 10};
+constexpr uint8_t MOOD_BORED_POOL_COUNT = 3;
+
+// All timings configurable here (normalized() clamps / repairs).
+struct MoodConfig {
+  // Inactivity thresholds (touch resets the inactivity clock).
+  uint32_t boredAfterMs = 30000;   // idle before ONE brief bored peek
+  uint32_t angryAfterMs = 120000;  // idle before the annoyed/angry mood
+  // First bored peek lands shortly AFTER the boredom threshold.
+  uint32_t boredFirstMinMs = 2000;
+  uint32_t boredFirstMaxMs = 8000;
+  // Further bored peeks stay RARE (the 0.6.0 8–15 s machine is gone).
+  uint32_t boredMinMs = 40000;
+  uint32_t boredMaxMs = 80000;
+  // Probability that an angry-mood touch reacts Love instead of Smile
+  // (owner spec: "immediately show a happy or Love reaction").
+  uint8_t loveChancePercent = 30;
+  // Touch reaction display duration (exactly one expression per touch).
+  uint32_t reactionMs = 2000;
+  // Serial preview display duration (0.6.3). The legacy serial emotion
+  // /action words map onto approved pack expressions; each is shown
+  // for this window (watchdog-bounded like every transient) and the
+  // resting Default face returns automatically afterwards.
+  uint32_t serialPreviewMs = 4000;
+  // Autonomous peek scheduling window (calm phase): the resting face
+  // stays dominant — "occasionally", never a slideshow.
+  uint32_t autoMinMs = 30000;
+  uint32_t autoMaxMs = 55000;
+  // Autonomous expression display duration (spec: ~2-4 s).
+  uint32_t showMinMs = 2000;
+  uint32_t showMaxMs = 4000;
+  // One short growl when the angry mood first kicks in (idle stays
+  // silent otherwise; reaction sounds always fire).
+  bool soundOnAngryEntry = true;
+
+  // Returns a repaired copy: min<=max windows swapped where needed,
+  // angryAfterMs kept strictly above boredAfterMs, love chance 0..100,
+  // reaction/preview/show windows clamped to sane floors/ceilings.
+  static MoodConfig normalized(const MoodConfig& c);
+};
+
+// Injected randomness (firmware: hardware RNG; host tests: scripted).
+class MoodRng {
+ public:
+  virtual ~MoodRng() {}
+  virtual uint32_t next() = 0;  // full 32-bit range
+};
+
+// Mood events the shell turns into buzzer effects (non-blocking).
+class MoodSoundHook {
+ public:
+  virtual ~MoodSoundHook() {}
+  virtual void play(MoodSound s, uint32_t now) = 0;
+};
+
+// Sound classification per approved expression (never NONE for the
+// reaction pool; the resting "default" face itself is silent).
+MoodSound moodSoundForExpression(uint8_t idx);
+
+// Finite one-shot effect table for a mood sound (count >= 1 for every
+// sound != NONE; never returns null when *count > 0).
+const MoodNote* moodSoundTune(MoodSound s, uint8_t* count);
+
+class MoodEngine {
+ public:
+  // (Re)start: calm phase, resting face shown, touch clock armed now.
+  // A fresh enable always starts on the resting expression (factory
+  // resting = "default", index 0 — the spec's Default face).
+  void begin(uint32_t now, uint8_t restingIndex);
+
+  void setRng(MoodRng* rng) { rng_ = rng; }          // null = fallback
+  void setSoundHook(MoodSoundHook* hook) { hook_ = hook; }
+  void setConfig(const MoodConfig& cfg) { cfg_ = MoodConfig::normalized(cfg); }
+  const MoodConfig& config() const { return cfg_; }
+
+  // Change the resting expression (website facePack.index / serial
+  // emotion words — 0.6.4 removed the on-device selector app).
+  // Cancels any transient so the new selection is visible immediately.
+  void setResting(uint8_t idx, uint32_t now);
+
+  // A valid user touch (HOME tap / deliberate long contact). Chooses
+  // ONE reaction, resets the inactivity clock, reschedules autonomy.
+  // Highest priority: replaces any in-flight transient immediately.
+  void onTouch(uint32_t now);
+
+  // 0.6.3 serial preview: show ONE approved expression (the legacy
+  // serial emotion/action words map onto it) for serialPreviewMs,
+  // then the resting Default face returns automatically. Same
+  // one-shot, watchdog-bounded transient rules as a touch reaction —
+  // a serial command can never latch a permanent expression. Resets
+  // the inactivity clock (serial is user activity). Invalid indexes
+  // are a no-op (fail closed).
+  void preview(uint8_t idx, uint32_t now);
+
+  // 0.6.3 serial `auto`/`wake`: end any transient now so the resting
+  // Default face is shown again (the peek schedule re-arms).
+  void returnToDefault(uint32_t now);
+
+  // Advance the mood state machine (called every loop/render tick).
+  // O(1), no blocking, no allocation.
+  void tick(uint32_t now);
+
+  // 0.6.2 player-recovery hook: unconditionally drop any transient so
+  // the resting face becomes the shown expression again on the next
+  // currentExpression() call. Used ONLY by the pack supervisor when a
+  // clip failed to start or decode — the safe recovery target is the
+  // resting (Default) face, never a mid-playback random expression.
+  // Does not touch the inactivity clock: boredom/anger re-enter via
+  // the normal recomputePhase_ on the following tick.
+  void forceResting(uint32_t now);
+
+  // ---- introspection (host tests + boot report) ----
+  // The expression that should be on screen right now.
+  uint8_t currentExpression() const;
+  uint8_t restingIndex() const { return restingIndex_; }
+  MoodPhase phase() const { return phase_; }
+  MoodTransient transient() const { return transient_; }
+  bool idle() const { return transient_ == MoodTransient::NONE; }
+  uint8_t lastShownExpression() const { return lastShownExpr_; }
+  uint32_t nextPeekAt() const { return nextPeekAt_; }
+  // Milliseconds the serial preview still has left (0 when the active
+  // transient is not a serial preview).
+  uint32_t previewRemainMs(uint32_t now) const;
+  // Milliseconds since the last touch (wrap-safe unsigned math).
+  uint32_t inactivityMs(uint32_t now) const { return now - lastTouchMs_; }
+  // True while a touch reaction is legally on screen (watchdog-aware):
+  // transient == TOUCH_REACT and now has not passed the hard cap.
+  bool touchReactionActive(uint32_t now) const;
+  // 0.6.2 watchdog introspection (serial `face` report + host tests):
+  // scheduled end of the active transient and the hard watchdog
+  // deadline (scheduled end + MOOD_TRANSIENT_SLACK_MS). Both are only
+  // meaningful while transient() != NONE.
+  uint32_t transientUntilMs() const { return transUntil_; }
+  uint32_t watchdogDeadlineMs() const {
+    return transUntil_ + MOOD_TRANSIENT_SLACK_MS;
+  }
+  bool transientActive() const {
+    return transient_ != MoodTransient::NONE;
+  }
+
+ private:
+  void startTransient_(MoodTransient kind, uint8_t expr, uint32_t now,
+                       uint32_t durationMs, bool withSound);
+  void endTransient_(uint32_t now);
+  void scheduleNextPeek_(uint32_t now, bool firstBored);
+  void recomputePhase_(uint32_t now);
+  uint8_t pickFromPool_(const uint8_t* pool, uint8_t count);
+  uint32_t randRange_(uint32_t minMs, uint32_t maxMs);
+  uint32_t draw_();
+  bool percentDraw_(uint8_t percent);
+
+  MoodConfig cfg_{};
+  MoodRng* rng_ = nullptr;       // null -> deterministic fallback
+  MoodSoundHook* hook_ = nullptr;
+  uint8_t restingIndex_ = 0;
+  uint8_t lastShownExpr_ = 0;
+  MoodPhase phase_ = MoodPhase::CALM;
+  MoodTransient transient_ = MoodTransient::NONE;
+  uint8_t transExpr_ = 0;
+  uint32_t transUntil_ = 0;      // scheduled end (watchdog: + slack)
+  uint32_t lastTouchMs_ = 0;
+  uint32_t nextPeekAt_ = 0;
+  uint32_t fbState_ = 1;         // fallback xorshift state (nonzero)
+};
+
+// 0.6.2 — per-contact touch dedup (pure, host-testable).
+//
+// WHY THIS EXISTS: on the shell's HOME screen the touch decoder emits
+// PRESS at contact start and TAP at release. Both must map to AT MOST
+// ONE mood reaction per physical contact, otherwise:
+//   - a momentary TTP223 produces PRESS + TAP for every tap and the
+//     mood would fire two reactions back-to-back, and
+//   - the deliberate long-contact reaction (fired mid-press) would be
+//     stacked with the reaction of the same press's TAP.
+// Counting confirmed contacts and remembering whether the OPEN
+// contact already reacted makes the policy "one touch = one reaction"
+// exact and testable for BOTH sensor wirings (momentary and toggle-
+// latch TTP223): a contact that only ever produces PRESS (toggle latch
+// waiting for the next touch to release) reacts exactly once, at
+// PRESS time. A TAP that arrives with NO contact open (its PRESS was
+// consumed by a screen transition) still reacts — every valid touch
+// must react; the conservative miss would show up on hardware as
+// "sometimes the reaction does not play".
+class MoodTouchGate {
+ public:
+  // A new confirmed contact began (shell PRESS event).
+  void onContactStart() {
+    contactOpen_ = true;
+    reactedThisContact_ = false;
+    contactSeq_++;
+  }
+  // True when this contact (or an orphan TAP with no open contact)
+  // has not produced its reaction yet.
+  bool shouldReact() const {
+    return !contactOpen_ || !reactedThisContact_;
+  }
+  // Record that the current contact produced its one reaction.
+  void markReacted() {
+    reactedThisContact_ = true;
+    if (!contactOpen_) contactSeq_++;  // orphan TAP: own contact slot
+  }
+  // Introspection (tests / serial report).
+  uint32_t contactSeq() const { return contactSeq_; }
+
+ private:
+  bool contactOpen_ = false;    // PRESS seen, release not yet handled
+  bool reactedThisContact_ = false;
+  uint32_t contactSeq_ = 0;     // confirmed contacts (diagnostics)
+};
+
+}  // namespace facepack

@@ -9,6 +9,7 @@
    - `firmware-c3-sh1106`
    - `firmware-c3-super-mini-ssd1306`
    - `firmware-c3-super-mini-sh1106`
+   - `firmware-c3-super-mini-sh1106-pam8403`
    - `firmware-esp32-devkit-v1-ssd1306`
    - `firmware-esp32-devkit-v1-sh1106`
    - `firmware-s3-ssd1306`
@@ -17,6 +18,11 @@
 
 Each artifact is built for exactly one PlatformIO environment. Do not flash a BIN
 built for a different chip or display profile.
+
+`firmware-c3-super-mini-sh1106-pam8403` additionally carries the PWM audio output
+for a PAM8403 analog amplifier (GPIO7; wiring in BOARD-SUPPORT.md). It ships no
+simulation bundle: there is no SH1106 or analog-amplifier simulator model, so this
+target is build-verified only and must be validated on physical hardware.
 
 ## Select one target manually
 
@@ -38,7 +44,7 @@ Code extension or Wokwi CLI. The CLI requires your own Wokwi account/token.
 The simulator bundle uses the matching `firmware.bin` and `firmware.elf`
 from the same artifact.
 
-The other seven targets are build artifacts, not yet independently validated
+The other eight targets are build artifacts, not yet independently validated
 Wokwi board/display simulations. SH1106 and the other board combinations must
 not be labelled simulation-verified until their simulator models and wiring
 are tested.

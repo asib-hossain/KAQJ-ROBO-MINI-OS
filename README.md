@@ -15,7 +15,7 @@ model **QUBI** — changeable without touching OS code (see below).
 config/
   brand.json                  ← DEVICE IDENTITY & BRANDING (single source of truth)
   profiles/*.json             ← hardware profiles (chip, display, pins, touch, gyro)
-firmware/
+era/
   platformio.ini              ← 8 board/display targets across classic ESP32, C3 and S3
   include/, src/              ← OS core, HAL, UI, apps (brand-free, scanned)
 docs/
@@ -45,7 +45,7 @@ python3 scripts/verify_config.py
 bash tests/host/run_host_tests.sh
 
 # 3. firmware build (default: c3-ssd1306; add -e <target> for others)
-cd firmware && pio run
+cd era && pio run
 pio run -e c3-sh1106 -e c3-super-mini-ssd1306 -e c3-super-mini-sh1106
 pio run -e esp32-devkit-v1-ssd1306 -e esp32-devkit-v1-sh1106
 pio run -e s3-ssd1306 -e s3-sh1106
@@ -53,7 +53,7 @@ pio run -e s3-ssd1306 -e s3-sh1106
 
 Flash + monitor (hardware):
 ```bash
-cd firmware && pio run -e c3-ssd1306 -t upload -t monitor
+cd era && pio run -e c3-ssd1306 -t upload -t monitor
 # Serial: 115200 baud, Newline
 ```
 
@@ -74,7 +74,7 @@ See [docs/BOARD-SUPPORT.md](docs/BOARD-SUPPORT.md) for target IDs, wiring defaul
    `BRAND_NAME`, `BRAND_SHORT_NAME`, `ROBOT_MODEL_NAME`, `DEVICE_NAME`,
    `BRAND_LOGO`, `BOOT_SCREEN_TEXT`, `HOME_SCREEN_THEME`.
 2. Rebuild — a pre-build hook regenerates
-   `firmware/include/os_config/brand_config_gen.h` automatically.
+   `era/include/os_config/brand_config_gen.h` automatically.
 3. Verify: `python3 scripts/verify_config.py`.
 
 No OS core, HAL, navigation, app or driver file changes — enforced by the
@@ -82,7 +82,7 @@ brand-literal scan. Details: `docs/REBRANDING-GUIDE.md`.
 
 Adding a hardware variant (new board/model): add
 `config/profiles/<id>.json` + one `[env:<id>]` block in
-`firmware/platformio.ini`.
+`era/platformio.ini`.
 
 ## Serial console (115200, Newline)
 

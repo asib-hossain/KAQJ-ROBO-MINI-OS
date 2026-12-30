@@ -26,13 +26,15 @@ jobs:
       - name: Run host tests
         run: bash tests/host/run_host_tests.sh
       - name: Compile all firmware targets
-        working-directory: firmware
+        working-directory: era
         run: >-
           pio run
           -e c3-ssd1306
           -e c3-sh1106
           -e c3-super-mini-ssd1306
           -e c3-super-mini-sh1106
+          -e c3-super-mini-sh1106-pam8403
+          -e c3-super-mini-sh1106-passive-buzzer
           -e esp32-devkit-v1-ssd1306
           -e esp32-devkit-v1-sh1106
           -e s3-ssd1306

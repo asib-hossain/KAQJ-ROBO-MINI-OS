@@ -5,7 +5,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = REPO_ROOT / "config"
 PROFILES_DIR = CONFIG_DIR / "profiles"
-OUT_DIR = REPO_ROOT / "firmware" / "include" / "os_config"
+OUT_DIR = REPO_ROOT / "era" / "include" / "os_config"
 
 BANNER = """// ============================================================
 // GENERATED FILE - DO NOT EDIT BY HAND.

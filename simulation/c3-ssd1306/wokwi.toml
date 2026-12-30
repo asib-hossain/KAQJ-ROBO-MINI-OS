@@ -1,12 +1,12 @@
 # Wokwi configuration — c3-ssd1306 simulation harness
 # Run with: wokwi-cli (from this folder) after building the firmware:
-#   pio run -d firmware -e c3-ssd1306
+#   pio run -d era -e c3-ssd1306
 # The elf/firmware paths point at the PlatformIO build outputs.
 
 [wokwi]
 version = 1
-elf = "../../firmware/.pio/build/c3-ssd1306/firmware.elf"
-firmware = "../../firmware/.pio/build/c3-ssd1306/firmware.bin"
+elf = "../../era/.pio/build/c3-ssd1306/firmware.elf"
+firmware = "../../era/.pio/build/c3-ssd1306/firmware.bin"
 
 # Serial console: 115200 baud, Newline line ending (regression baseline).
 # Commands: neutral happy angry sad surprised suspicious sleepy love confused

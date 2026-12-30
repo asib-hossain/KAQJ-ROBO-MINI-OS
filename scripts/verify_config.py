@@ -26,10 +26,10 @@ BRAND_FIELDS = ["BRAND_NAME", "BRAND_SHORT_NAME", "ROBOT_MODEL_NAME", "DEVICE_NA
 
 # Modules allowed to be scanned for brand literals (must be CLEAN).
 SCAN_DIRS = [
-    "firmware/src/hal", "firmware/src/os_core", "firmware/src/ui", "firmware/src/apps",
-    "firmware/src/main.cpp",
-    "firmware/include/hal", "firmware/include/os_core", "firmware/include/ui",
-    "firmware/include/apps",
+    "era/src/hal", "era/src/os_core", "era/src/ui", "era/src/apps",
+    "era/src/main.cpp",
+    "era/include/hal", "era/include/os_core", "era/include/ui",
+    "era/include/apps",
 ]
 GENERATED_EXEMPT = ("brand_config_gen.h", "hardware_profiles_gen.h")
 
@@ -60,9 +60,13 @@ def main():
     print("[2] generated headers fresh OK")
 
     # ---- 3. brand-literal scan ----
+    # Word-boundary matching: the scan targets brand words as standalone
+    # tokens, not substrings (a 3-letter model name such as "era" would
+    # otherwise false-positive on common words like "generate").
     literals = [data[n].lower() for n in ("BRAND_NAME", "BRAND_SHORT_NAME",
                                           "ROBOT_MODEL_NAME")]
     literals = [l for l in literals if len(l) >= 3]  # skip very short generic shorts
+    patterns = [(lit, re.compile(r"\b" + re.escape(lit) + r"\b")) for lit in literals]
     hits = []
     for target in SCAN_DIRS:
         p = REPO_ROOT / target
@@ -73,8 +77,8 @@ def main():
             if f.name in GENERATED_EXEMPT:
                 continue  # generated branding headers carry the defaults
             text = f.read_text(encoding="utf-8", errors="replace").lower()
-            for lit in literals:
-                if lit in text:
+            for lit, rx in patterns:
+                if rx.search(text):
                     hits.append(f"{f.relative_to(REPO_ROOT)} contains '{lit}'")
     if hits:
         fail("brand literals found in OS modules:\n  " + "\n  ".join(hits))
@@ -82,7 +86,7 @@ def main():
 
     # ---- 4. logo registry contains BRAND_LOGO ----
     logo_id = data["BRAND_LOGO"]
-    registry = (REPO_ROOT / "firmware" / "src" / "os_config" /
+    registry = (REPO_ROOT / "era" / "src" / "os_config" /
                 "brand_logo_assets.cpp").read_text(encoding="utf-8")
     if f'"{logo_id}"' not in registry:
         fail(f"logo asset id '{logo_id}' not registered in brand_logo_assets.cpp")
@@ -90,14 +94,14 @@ def main():
 
     # ---- 5. theme registry contains HOME_SCREEN_THEME ----
     theme_id = data["HOME_SCREEN_THEME"]
-    theme_src = (REPO_ROOT / "firmware" / "src" / "ui" / "theme.cpp").read_text(
+    theme_src = (REPO_ROOT / "era" / "src" / "ui" / "theme.cpp").read_text(
         encoding="utf-8")
     if f'"{theme_id}"' not in theme_src:
         fail(f"theme id '{theme_id}' not registered in ui/theme.cpp")
     print(f"[5] theme registry OK (theme '{theme_id}' registered)")
 
     # ---- 6. profiles <-> platformio envs ----
-    pio = (REPO_ROOT / "firmware" / "platformio.ini").read_text(encoding="utf-8")
+    pio = (REPO_ROOT / "era" / "platformio.ini").read_text(encoding="utf-8")
     envs = set(re.findall(r"^\[env:([a-z0-9\-]+)\]", pio, re.M))
     board_ids = set(json.loads(p.read_text(encoding="utf-8"))["boardId"]
                     for p in (REPO_ROOT / "config" / "profiles").glob("*.json"))

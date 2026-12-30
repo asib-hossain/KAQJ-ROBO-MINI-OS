@@ -1,0 +1,71 @@
+OOFROBOT MINI OS — Passive Buzzer hardware update build info
+============================================================
+Profile (single built target): c3-super-mini-sh1106-passive-buzzer
+Branch: feature/esp32-board-expansion  (changes kept UNCOMMITTED)
+Firmware version: 0.2.0-m1
+Built (UTC): 2026-12-28T05:00:24Z
+Toolchain: PlatformIO 6.2.0, pioarduino platform-espressif32 55.03.313
+           (ESP-IDF 5.5.x / arduino-esp32 3.3.x), esptool v5.6.0
+Board manifest: esp32-c3-devkitm-1, 4 MB flash
+
+Audio configuration compiled into this binary (profile JSON -> generated
+header -> verified in firmware.elf .flash.rodata struct bytes):
+  device          : passive-buzzer   (audioDevice string present in ELF)
+  audio pin       : GPIO7            (audioPin = 7 in ELF struct)
+  idle frequency  : 1000 Hz LEDC attach, duty 0 (silent)
+  PWM resolution  : 10 bits
+  volume default  : 50 %             (audioVolume = 50 in ELF struct)
+  duty ceiling    : 40 % of full scale at volume 100 (maxDuty = 40 in ELF)
+                    -- GPIO/buzzer protection; configurable in profile JSON
+  no I2S, no DAC, no analogWrite: audio path references only
+  ledcAttach/ledcWrite/ledcChangeFrequency (firmware.map evidence)
+
+Memory (from pio size output of THIS build):
+  RAM:   16272 / 327680 bytes   (5.0%)
+  Flash: 407212 / 1310720 bytes (31.1%, app partition)
+
+Partition scheme used by this build (verified from THIS build tree;
+all four segments byte-compared against firmware.factory.bin):
+  0x00000  bootloader.bin
+  0x08000  partitions.bin
+  0x0e000  boot_app0.bin
+  0x10000  firmware.bin          <- flash application here
+
+Artifacts in this folder:
+  firmware.bin         application image (offset 0x10000)
+  firmware.elf         ELF with symbols (debugging; not flashed)
+  firmware.factory.bin convenience: ALL four images merged
+                       (bootloader@0x0 + partitions@0x8000 +
+                        boot_app0@0xe000 + firmware@0x10000),
+                       flash whole file at offset 0x0
+  REPORT.md            verification report (software vs hardware)
+  PASSIVE-BUZZER-WIRING.md  wiring + safety + test guide
+  SHA256SUMS.txt       checksums of every file here
+  source-changes.patch full uncommitted branch diff (vs origin)
+  git-status.txt       git status snapshot of the repo
+
+Build log: scripts/build-passive-buzzer.out (exit 0, SUCCESS,
+146.64 s, 0 warnings)
+
+Verification performed (software only — no physical hardware test):
+  - python3 scripts/generate_config_headers.py       (regenerated OK)
+  - python3 scripts/verify_config.py                 (ALL CHECKS PASSED,
+                                                      10 profile/env targets)
+  - bash tests/host/run_host_tests.sh                (560 passed, 0 failed;
+                                                      includes new buzzer
+                                                      profile + duty-limit
+                                                      assertions)
+  - pio run -e c3-super-mini-sh1106-passive-buzzer   (SUCCESS, exit 0)
+  - ELF struct bytes + disassembly checks for GPIO7 LEDC config
+  - factory image segment offsets byte-verified
+
+PAM8403 profile untouched: its JSON, docs and delivered artifacts
+(download/OOFROBOT-MINI-OS-c3-super-mini-sh1106-pam8403/) are unchanged;
+SHA256 of firmware.bin / firmware.elf identical to the recorded values
+(bff1431a... / 222a4b6b...). PlatformIO auto-cleaned the stale .pio build
+directory when platformio.ini changed; the two artifacts were restored
+byte-for-byte from the delivered copies and hash-verified.
+
+NOT verified: physical passive-buzzer behavior (per task restrictions no
+hardware was touched). See PASSIVE-BUZZER-WIRING.md §7 for the owner
+acceptance test.

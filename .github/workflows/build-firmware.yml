@@ -18,6 +18,7 @@ on:
           - c3-sh1106
           - c3-super-mini-ssd1306
           - c3-super-mini-sh1106
+          - c3-super-mini-sh1106-pam8403
           - esp32-devkit-v1-ssd1306
           - esp32-devkit-v1-sh1106
           - s3-ssd1306
@@ -33,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target) || '["c3-ssd1306","c3-sh1106","c3-super-mini-ssd1306","c3-super-mini-sh1106","esp32-devkit-v1-ssd1306","esp32-devkit-v1-sh1106","s3-ssd1306","s3-sh1106"]') }}
+        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target) || '["c3-ssd1306","c3-sh1106","c3-super-mini-ssd1306","c3-super-mini-sh1106","c3-super-mini-sh1106-pam8403","c3-super-mini-sh1106-passive-buzzer","esp32-devkit-v1-ssd1306","esp32-devkit-v1-sh1106","s3-ssd1306","s3-sh1106"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,14 +51,14 @@ jobs:
         run: python scripts/verify_config.py
 
       - name: Build selected firmware
-        run: pio run -d firmware -e "${{ matrix.target }}"
+        run: pio run -d era -e "${{ matrix.target }}"
 
       - name: Prepare firmware download
         shell: bash
         run: |
           mkdir -p dist
-          cp "firmware/.pio/build/${{ matrix.target }}/firmware.bin" dist/firmware.bin
-          cp "firmware/.pio/build/${{ matrix.target }}/firmware.elf" dist/firmware.elf
+          cp "era/.pio/build/${{ matrix.target }}/firmware.bin" dist/firmware.bin
+          cp "era/.pio/build/${{ matrix.target }}/firmware.elf" dist/firmware.elf
           printf 'Target: %s\\nCommit: %s\\n' "${{ matrix.target }}" "${GITHUB_SHA}" > dist/BUILD-INFO.txt
 
       - name: Add Wokwi simulation bundle (C3 + SSD1306 only)

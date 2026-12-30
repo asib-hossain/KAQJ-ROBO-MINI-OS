@@ -1,0 +1,117 @@
+// ============================================================
+// os_constants.h — OS-wide constants (brand-free)
+// ============================================================
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+namespace os {
+
+// Firmware version — intentionally separate from any brand/model identity
+// (future Robot Identity storage also stays separate from versioning).
+// 0.6.0 = 0.5.0 Dasai Mochi face pack + Era Pet Mood System.
+// 0.6.1 = 0.6.0 with the mood-chain/watchdog fixes (host-verified only).
+// 0.6.2 = hardware-verified fixes for the two remaining field issues
+//         (no text over the face; reliable playback).
+// 0.6.3 = SINGLE FACE ENGINE: the original Era vector face engine and
+//         all 14 of its expressions were REMOVED from the firmware.
+//         Dasai Mochi is the only face engine and the boot face is the
+//         pack's Default expression. The Faces app launches a selection
+//         animation directly (no details/name-card screen). The legacy
+//         serial emotion/action words map onto approved pack
+//         expressions as bounded previews. One display owner, one
+//         player, one registry, one random selector, one lifecycle.
+// 0.6.4 = TWO TARGETED FIXES on 0.6.3 (nothing else changed):
+//         (1) the two duplicate face menu entries ("Face" and
+//         "Faces") are removed from navigation — the menu exits to
+//         the home face with the universal LONG_HOLD back gesture,
+//         the on-device selector app is gone and the resting
+//         expression is selected via website/serial; (2) passive
+//         buzzer audio: the old tone path (ledcChangeFrequency +
+//         ledcWrite) left the pin at only ~20% duty depth on the
+//         passive-buzzer profile (40% ceiling x 50% default volume)
+//         — a quarter of the symmetric square wave's energy, played
+//         off the buzzer's resonance: effectively silent on
+//         hardware. Tones now start with the canonical Core 3.x
+//         ledcWriteTone() (50% symmetric drive) and volume is a
+//         duty-depth correction; the profile ceiling is 50% and the
+//         profile default volume is 100 (also: settings defaults now
+//         really take the profile's audio.volume, which the contract
+//         always documented). Every sound event path (boot beep,
+//         touch feedback, timer alerts, Sound Test) starts and stops
+//         reliably and ends silent. See the 0.6.4 report.
+// 0.6.5 = NAVIGATION REGRESSION FIX on 0.6.4 (nothing else changed):
+//         the 0.6.4 menu gesture adjustment made every deliberate
+//         app-open gesture land on the home face. Select moved from
+//         the classic mid-press HOLD (fired at 600 ms while still
+//         down, so the app opened while the finger was holding — the
+//         gesture every earlier release trained) to a narrow release
+//         window [600, 1200) ms, and EVERY menu release >= 1200 ms
+//         (LONG_HOLD) was hard-wired to enterHome(). The natural
+//         "hold ~1-2 s and release" select — invited by the 0.6.4
+//         menu hold-bar that fills toward the 1200 ms mark —
+//         classified as LONG_HOLD and returned to the Home Face;
+//         Clock/Games/Timer/Sound Test/Settings/Website were all
+//         unreachable. Fix: the menu select now absorbs the over-held
+//         gesture (releases in [600, TOUCH_MENU_BACK_MS) all select)
+//         and the back-to-face gesture is the DELIBERATE long hold
+//         (>= TOUCH_MENU_BACK_MS = 2000 ms). APP screens keep the
+//         exact 0.6.2/0.6.3 language (LONG_HOLD >= 1200 ms exits an
+//         app; the games hub still consumes all gestures). The
+//         routing is now a pure, host-tested module
+//         (os_core/shell_nav) — the layer 0.6.4 never tested — with
+//         the full navigation regression suite (menu launches, back
+//         gestures, one-gesture-one-action, registry IDs). See the
+//         0.6.5 report.
+constexpr const char* FIRMWARE_VERSION = "0.6.5";
+
+// Frame cadence (~30 fps) inherited from the verified face engine tests.
+constexpr uint32_t FRAME_MS = 33;
+
+// Boot screen dwell time (includes the startup reveal animation).
+constexpr uint32_t BOOT_SCREEN_MS = 1400;
+constexpr uint32_t BOOT_ANIM_STEPS = 8;  // reveal steps inside the dwell
+
+// Serial CLI line length limit.
+constexpr size_t CLI_LINE_MAX = 64;
+
+// Input semantics (single-touch + optional gyro):
+constexpr uint32_t TOUCH_TAP_MS = 600;      // tap / hold boundary
+constexpr uint32_t TOUCH_HOLD_MS = 600;     // classic hold-to-enter threshold
+constexpr uint32_t TOUCH_MEDIUM_MS = 1200;  // medium / long hold boundary
+// APP-screen gesture language (pattern mode; UNCHANGED since 0.6.2):
+// TAP = action, MEDIUM_HOLD = secondary action (settings adjust, game
+// symbol B), LONG_HOLD = back (universal app-screen exit).
+// MENU gesture language (0.6.5 regression fix): TAP = next row,
+// MEDIUM_HOLD = select, and — new — an over-held LONG_HOLD below the
+// back threshold is ALSO a select (0.6.4 sent that whole band to the
+// home face, making apps unreachable). The menu's back-to-face
+// gesture is the deliberate long hold:
+constexpr uint32_t TOUCH_MENU_BACK_MS = 2000;  // menu back-to-face hold
+
+// Wake feedback chirps (buzzer behavior preserved in 0.6.3; the old
+// Era-face startle/sleepy wake sequences are gone with that engine).
+constexpr uint32_t AUDIO_WAKE_CHIRP_HZ = 2093;  // startled wake chirp
+constexpr uint32_t AUDIO_WAKE_CHIRP_MS = 70;
+constexpr uint32_t AUDIO_WAKE_SOFT_HZ = 784;    // gentle wake chirp
+constexpr uint32_t AUDIO_WAKE_SOFT_MS = 60;
+
+// Timer app (see apps/timer_model.h):
+constexpr uint32_t TIMER_ALERT_MS = 3000;   // buzzer alert window
+
+// Audio (profiles with PWM audio output; see hal/audio_hal.h):
+constexpr uint32_t AUDIO_BOOT_BEEP_HZ = 1000;   // boot-confirmation beep
+constexpr uint32_t AUDIO_BOOT_BEEP_MS = 80;
+constexpr uint32_t AUDIO_CLI_BEEP_MS = 400;     // serial `beep <hz>` duration
+constexpr uint32_t AUDIO_TOUCH_BEEP_HZ = 1200;  // touch feedback (nav tap)
+constexpr uint32_t AUDIO_TOUCH_BEEP_MS = 40;
+constexpr uint32_t AUDIO_SELECT_BEEP_HZ = 1600;  // selection/confirm beep
+constexpr uint32_t AUDIO_SELECT_BEEP_MS = 70;
+
+// Touch long-contact threshold: a HOME contact held at least this long
+// (before the 600 ms menu hold opens) is a deliberate touch; with the
+// per-contact gate it produces exactly one random reaction.
+constexpr uint32_t TOUCH_LONG_MS = 350;
+
+}  // namespace os

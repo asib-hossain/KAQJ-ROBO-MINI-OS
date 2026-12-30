@@ -1,9 +1,9 @@
 {
-  "_comment": "Single source of truth for device identity and branding. Changing this file NEVER requires modifying OS core, HAL, navigation, apps or drivers: run scripts/generate_config_headers.py (or just rebuild — the PlatformIO pre-script does it automatically) and recompile.",
+  "_comment": "Single source of truth for device identity and branding. Changing this file NEVER requires modifying OS core, HAL, navigation, apps or drivers: run scripts/generate_config_headers.py (or just rebuild — the PlatformIO pre-script does it automatically) and recompile. Robot model: Era (Owner instruction 2026-12: QUBI is developed separately and must not appear in this robot's UI).",
   "BRAND_NAME": "OOFROBOT",
   "BRAND_SHORT_NAME": "OOFROBOT",
-  "ROBOT_MODEL_NAME": "QUBI",
-  "DEVICE_NAME": "QUBI-01",
+  "ROBOT_MODEL_NAME": "Era",
+  "DEVICE_NAME": "Era-01",
   "BRAND_LOGO": "default",
   "BOOT_SCREEN_TEXT": "OOFROBOT",
   "HOME_SCREEN_THEME": "classic-dark"

@@ -1,0 +1,88 @@
+// ============================================================
+// shell_nav.cpp — pure shell navigation decisions
+//
+// Every function here is a faithful extraction of the 0.6.4 shell
+// router (main.cpp handleInput) with the ONE 0.6.5 regression fix
+// applied: the menu's over-held select no longer returns to the home
+// face. Branch order and semantics match main.cpp exactly; the
+// executor in main.cpp maps NavAction to the same statements the
+// 0.6.4 branches ran.
+// ============================================================
+#include "os_core/shell_nav.h"
+
+#include "apps/app_registry.h"  // appCount() sentinel for menuAppSlot
+#include "os_core/os_constants.h"
+
+namespace os {
+
+NavAction decideHomeAction(hal::InputEvent ev, bool gyroReady,
+                           hal::InputEvent gyroEv) {
+  // 0.6.3 home contract (unchanged): PRESS starts this contact's ONE
+  // random mood reaction; TAP is the reaction fallback for contacts
+  // whose PRESS was consumed (the executor dedups per contact);
+  // HOLD opens the menu; any gyro event opens the menu.
+  if (ev == hal::InputEvent::PRESS) return NavAction::HOME_REACT_PRESS;
+  if (ev == hal::InputEvent::TAP) return NavAction::HOME_REACT_TAP;
+  if (ev == hal::InputEvent::HOLD) return NavAction::OPEN_MENU;
+  if (gyroReady && gyroEv != hal::InputEvent::NONE) {
+    return NavAction::OPEN_MENU;
+  }
+  return NavAction::NONE;
+}
+
+NavAction decideMenuAction(hal::InputEvent ev, uint32_t lastGestureMs) {
+  switch (ev) {
+    case hal::InputEvent::TAP:
+      return NavAction::MENU_NEXT;  // silent: list navigation
+
+    case hal::InputEvent::MEDIUM_HOLD:
+      // 0.6.4 language, unchanged: release 600..1199 ms = select.
+      return NavAction::MENU_SELECT;
+
+    case hal::InputEvent::LONG_HOLD:
+      // 0.6.5 REGRESSION FIX: 0.6.4 routed EVERY menu release
+      // >= 1200 ms here — straight back to the home face. The
+      // natural select gesture ("hold ~1-2 s, release" — the
+      // gesture all earlier releases trained, because select used
+      // to fire at the 600 ms notch while the finger was still
+      // down) releases in this band, so apps were unreachable.
+      // The menu's back-to-face gesture is now the DELIBERATE long
+      // hold (>= TOUCH_MENU_BACK_MS); anything shorter is an
+      // over-held select and opens the highlighted app.
+      if (lastGestureMs >= os::TOUCH_MENU_BACK_MS) {
+        return NavAction::MENU_BACK_FACE;
+      }
+      return NavAction::MENU_SELECT;
+
+    default:
+      // PRESS / NONE / gyro events are not menu actions (gyro row
+      // navigation stays in the executor's gyro branch, as in 0.6.4).
+      return NavAction::NONE;
+  }
+}
+
+NavAction decideAppAction(hal::InputEvent ev, bool appConsumesAllGestures) {
+  // 0.6.2 language, unchanged: LONG_HOLD leaves the app for the menu
+  // unless the app consumes the whole gesture language (games hub
+  // handles its own exit). Everything else — including PRESS (game
+  // false starts) and NONE (animation ticks) — stays inside the app.
+  if (ev == hal::InputEvent::LONG_HOLD && !appConsumesAllGestures) {
+    return NavAction::APP_TO_MENU;
+  }
+  return NavAction::APP_EVENT;
+}
+
+uint8_t menuAppSlot(MenuItem item) {
+  switch (item) {
+    case MenuItem::CLOCK: return 0;
+    case MenuItem::GAMES: return 4;       // games hub
+    case MenuItem::TIMER: return 5;
+    case MenuItem::SOUND_TEST: return 3;
+    case MenuItem::SETTINGS: return 2;
+    case MenuItem::WEBSITE: return 6;
+    case MenuItem::COUNT: break;          // not launchable
+  }
+  return appCount();  // invalid sentinel: never a live slot
+}
+
+}  // namespace os

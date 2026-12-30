@@ -1,0 +1,34 @@
+{
+  "boardId": "c3-super-mini-sh1106-pam8403",
+  "chip": "esp32-c3",
+  "flashBytes": 4194304,
+  "display": {
+    "driver": "sh1106",
+    "width": 128,
+    "height": 64,
+    "i2cAddress": "0x3C"
+  },
+  "i2c": {
+    "sda": 4,
+    "scl": 5
+  },
+  "touch": {
+    "type": "digital",
+    "pin": 6,
+    "activeLevel": 1
+  },
+  "audio": {
+    "type": "pwm",
+    "pin": 7,
+    "volume": 50
+  },
+  "gyro": {
+    "present": false,
+    "driver": "none",
+    "i2cAddress": "0x68"
+  },
+  "status": {
+    "pins": "OWNER-CONFIRMED WIRING (GPIO4/5 I2C, GPIO6 TTP223, GPIO7 PWM-AUDIO)",
+    "hardwareValidation": "HARDWARE-VERIFIED BY OWNER TEST: boots, SH1106 face renders, touch and PWM audio initialize (serial log confirmed); audio tone/UX tests pending owner re-test on this build"
+  }
+}

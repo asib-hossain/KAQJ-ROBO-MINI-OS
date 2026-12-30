@@ -48,6 +48,79 @@ void run_profile_tests() {
   CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SSD1306.scl == 5);
   CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106.display == hw::DisplayDriver::SH1106);
 
+  // ---- ESP32-C3 Super Mini + SH1106 + PAM8403 (PWM audio) ----
+  CHECK(strcmp(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.boardId,
+               "c3-super-mini-sh1106-pam8403") == 0);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.chip ==
+        hw::ChipFamily::ESP32_C3);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.flashBytes == 4194304u);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.display ==
+        hw::DisplayDriver::SH1106);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.displayWidth == 128 &&
+        hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.displayHeight == 64);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.i2cAddress == 0x3C);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.sda == 4);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.scl == 5);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.touchPin == 6);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.audio ==
+        hw::AudioOutputType::PWM);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.audioPin == 7);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.audioVolume == 50);
+  CHECK(strcmp(hw::audioTypeName(hw::AudioOutputType::PWM), "PWM") == 0);
+  CHECK(strcmp(hw::audioTypeName(hw::AudioOutputType::NONE), "NONE") == 0);
+  // Legacy profiles keep no-audio defaults (audio section absent in JSON).
+  CHECK(hw::profiles::PROFILE_C3_SSD1306.audio == hw::AudioOutputType::NONE);
+  CHECK(hw::profiles::PROFILE_C3_SSD1306.audioPin == -1);
+  CHECK(strcmp(hw::profiles::PROFILE_C3_SSD1306.audioDevice, "none") == 0);
+  CHECK(hw::profiles::PROFILE_C3_SSD1306.audioMaxDutyPercent == 50);
+  CHECK(hw::profiles::PROFILE_S3_SSD1306.audio == hw::AudioOutputType::NONE);
+
+  // ---- ESP32-C3 Super Mini + SH1106 + Passive Buzzer (PWM, no amp) ----
+  CHECK(strcmp(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.boardId,
+               "c3-super-mini-sh1106-passive-buzzer") == 0);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.chip ==
+        hw::ChipFamily::ESP32_C3);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.flashBytes ==
+        4194304u);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.display ==
+        hw::DisplayDriver::SH1106);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.displayWidth ==
+            128 &&
+        hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER
+                .displayHeight == 64);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.i2cAddress ==
+        0x3C);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.sda == 4);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.scl == 5);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.touchPin == 6);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.audio ==
+        hw::AudioOutputType::PWM);
+  CHECK(strcmp(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER
+                   .audioDevice,
+               "passive-buzzer") == 0);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.audioPin == 7);
+  // 0.6.4 BUZZER FIX: full symmetric drive by default (the old 40%
+  // ceiling x 50% volume left the pin at ~20% duty depth — silent).
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.audioVolume ==
+        100);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER
+            .audioMaxDutyPercent == 50);
+  // The buzzer profile must NOT reference the PAM8403 amp anywhere.
+  CHECK(strstr(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER
+                   .pinStatus,
+               "PAM8403") == nullptr);
+  CHECK(strstr(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER
+                   .hwStatus,
+               "software-verified") != nullptr);  // 0.6.4 status wording
+  CHECK(strstr(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER
+                   .hwStatus,
+               "physical re-test") != nullptr);   // loudness still needs HW
+  // PAM8403 profile keeps its historical defaults (no device field in JSON).
+  CHECK(strcmp(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.audioDevice,
+               "amplifier") == 0);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.audioMaxDutyPercent ==
+        50);
+
   // ---- Classic ESP32 DevKit V1 / WROOM-32 ----
   CHECK(strcmp(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SSD1306.boardId,
                "esp32-devkit-v1-ssd1306") == 0);
