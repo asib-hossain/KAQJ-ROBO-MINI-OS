@@ -18,12 +18,12 @@
     "activeLevel": 1
   },
   "gyro": {
-    "present": false,
-    "driver": "none",
+    "present": true,
+    "driver": "mpu6050",
     "i2cAddress": "0x68"
   },
   "status": {
-    "pins": "OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); HARDWARE-PENDING",
-    "hardwareValidation": "CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated"
+    "pins": "OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); MPU6050 GY-521 SHARES THE I2C BUS AT 0x68, AD0=GND; HARDWARE-PENDING",
+    "hardwareValidation": "CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated. 0.7.0: MPU6050 gyro host-tested; physical tilt navigation HARDWARE-PENDING (see docs/GYRO-MPU6050.md)"
   }
 }

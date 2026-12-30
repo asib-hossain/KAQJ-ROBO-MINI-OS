@@ -103,8 +103,8 @@ static constexpr HardwareProfile PROFILE_C3_SUPER_MINI_SH1106_PAM8403 = {
 };
 
 // boardId: c3-super-mini-sh1106-passive-buzzer
-// pins status:      OWNER-SPECIFIED WIRING (GPIO4/5 I2C, GPIO6 TTP223, GPIO7 PASSIVE BUZZER PWM DIRECT DRIVE)
-// hw validation:    0.6.4: tone path software-verified (canonical ledcWriteTone start, 50% symmetric ceiling, profile volume 100); buzzer loudness still requires a physical re-test (see PASSIVE-BUZZER-WIRING.md)
+// pins status:      OWNER-SPECIFIED WIRING (GPIO4/5 I2C, GPIO6 TTP223, GPIO7 PASSIVE BUZZER PWM DIRECT DRIVE; MPU6050 GY-521 SHARES THE I2C BUS AT 0x68, AD0=GND)
+// hw validation:    0.6.4: tone path software-verified (canonical ledcWriteTone start, 50% symmetric ceiling, profile volume 100); buzzer loudness still requires a physical re-test (see PASSIVE-BUZZER-WIRING.md). 0.7.0: MPU6050 gyro host-tested; physical tilt navigation HARDWARE-PENDING (see docs/GYRO-MPU6050.md)
 static constexpr HardwareProfile PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER = {
   /* boardId        */ "c3-super-mini-sh1106-passive-buzzer",
   /* chip           */ ChipFamily::ESP32_C3,
@@ -119,21 +119,21 @@ static constexpr HardwareProfile PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER = {
   /* touch          */ TouchType::DIGITAL,
   /* touchPin       */ 6,
   /* touchActive    */ 1u,
-  /* gyroPresent    */ false,
-  /* gyroDriver     */ "none",
+  /* gyroPresent    */ true,
+  /* gyroDriver     */ "mpu6050",
   /* gyroI2cAddr    */ 0x68u,
   /* audio          */ AudioOutputType::PWM,
   /* audioDevice    */ "passive-buzzer",
   /* audioPin       */ 7,
   /* audioVolume    */ 100u,
   /* audioMaxDuty   */ 50u,
-  /* pinStatus      */ "OWNER-SPECIFIED WIRING (GPIO4/5 I2C, GPIO6 TTP223, GPIO7 PASSIVE BUZZER PWM DIRECT DRIVE)",
-  /* hwStatus       */ "0.6.4: tone path software-verified (canonical ledcWriteTone start, 50% symmetric ceiling, profile volume 100); buzzer loudness still requires a physical re-test (see PASSIVE-BUZZER-WIRING.md)",
+  /* pinStatus      */ "OWNER-SPECIFIED WIRING (GPIO4/5 I2C, GPIO6 TTP223, GPIO7 PASSIVE BUZZER PWM DIRECT DRIVE; MPU6050 GY-521 SHARES THE I2C BUS AT 0x68, AD0=GND)",
+  /* hwStatus       */ "0.6.4: tone path software-verified (canonical ledcWriteTone start, 50% symmetric ceiling, profile volume 100); buzzer loudness still requires a physical re-test (see PASSIVE-BUZZER-WIRING.md). 0.7.0: MPU6050 gyro host-tested; physical tilt navigation HARDWARE-PENDING (see docs/GYRO-MPU6050.md)",
 };
 
 // boardId: c3-super-mini-sh1106
-// pins status:      OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); HARDWARE-PENDING
-// hw validation:    CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated
+// pins status:      OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); MPU6050 GY-521 SHARES THE I2C BUS AT 0x68, AD0=GND; HARDWARE-PENDING
+// hw validation:    CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated. 0.7.0: MPU6050 gyro host-tested; physical tilt navigation HARDWARE-PENDING (see docs/GYRO-MPU6050.md)
 static constexpr HardwareProfile PROFILE_C3_SUPER_MINI_SH1106 = {
   /* boardId        */ "c3-super-mini-sh1106",
   /* chip           */ ChipFamily::ESP32_C3,
@@ -148,16 +148,16 @@ static constexpr HardwareProfile PROFILE_C3_SUPER_MINI_SH1106 = {
   /* touch          */ TouchType::DIGITAL,
   /* touchPin       */ 6,
   /* touchActive    */ 1u,
-  /* gyroPresent    */ false,
-  /* gyroDriver     */ "none",
+  /* gyroPresent    */ true,
+  /* gyroDriver     */ "mpu6050",
   /* gyroI2cAddr    */ 0x68u,
   /* audio          */ AudioOutputType::NONE,
   /* audioDevice    */ "none",
   /* audioPin       */ -1,
   /* audioVolume    */ 50u,
   /* audioMaxDuty   */ 50u,
-  /* pinStatus      */ "OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); HARDWARE-PENDING",
-  /* hwStatus       */ "CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated",
+  /* pinStatus      */ "OWNER-CONFIGURABLE DEFAULT (GPIO4/5 I2C, GPIO6 TTP223); MPU6050 GY-521 SHARES THE I2C BUS AT 0x68, AD0=GND; HARDWARE-PENDING",
+  /* hwStatus       */ "CONFIGURED ONLY; exact Super Mini revision and physical pinout not validated. 0.7.0: MPU6050 gyro host-tested; physical tilt navigation HARDWARE-PENDING (see docs/GYRO-MPU6050.md)",
 };
 
 // boardId: c3-super-mini-ssd1306
