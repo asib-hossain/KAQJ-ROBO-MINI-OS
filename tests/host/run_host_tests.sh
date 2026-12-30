@@ -30,6 +30,7 @@ tests/host/test_audio.cpp
 tests/host/test_touch.cpp
 tests/host/test_gyro.cpp
 tests/host/test_gyro_nav.cpp
+tests/host/test_startup_nav.cpp
 tests/host/test_menu.cpp
 tests/host/test_shell_nav.cpp
 tests/host/test_clock.cpp
