@@ -506,6 +506,146 @@ void test_decoder_gesture_durations() {
   CHECK(d.lastGestureMs() == 2500);  // >= 2000: menu treats as back
 }
 
+// ------------------------------------------------------------
+// 12. 0.7.0 gyro integration: the tilt sensor is a SECOND input
+//     source behind the same shell_nav decisions. On the home face
+//     any gyro event opens the menu (only when the sensor reports
+//     ready); an absent/failed sensor must leave every touch path
+//     untouched. Menu-screen tilt steps (prev/next) are routed in
+//     main.cpp; the FSM side producing UP/DOWN is proven in
+//     test_gyro.cpp.
+// ------------------------------------------------------------
+void test_gyro_nav_integration() {
+  using hal::InputEvent;
+
+  // gyro ready: tilt events open the menu from the home face
+  CHECK(os::decideHomeAction(InputEvent::NONE, true, InputEvent::UP) ==
+        os::NavAction::OPEN_MENU);
+  CHECK(os::decideHomeAction(InputEvent::NONE, true, InputEvent::DOWN) ==
+        os::NavAction::OPEN_MENU);
+
+  // gyro ready but idle: no event, no action
+  CHECK(os::decideHomeAction(InputEvent::NONE, true, InputEvent::NONE) ==
+        os::NavAction::NONE);
+
+  // SENSOR UNAVAILABLE (profile disabled / NACK / auto-disabled):
+  // gyroReady=false must swallow gyro events — touch-only behavior
+  CHECK(os::decideHomeAction(InputEvent::NONE, false, InputEvent::UP) ==
+        os::NavAction::NONE);
+  CHECK(os::decideHomeAction(InputEvent::NONE, false, InputEvent::DOWN) ==
+        os::NavAction::NONE);
+
+  // touch contract unchanged whether or not a gyro is present
+  CHECK(os::decideHomeAction(InputEvent::PRESS, true, InputEvent::NONE) ==
+        os::NavAction::HOME_REACT_PRESS);
+  CHECK(os::decideHomeAction(InputEvent::TAP, true, InputEvent::NONE) ==
+        os::NavAction::HOME_REACT_TAP);
+  CHECK(os::decideHomeAction(InputEvent::HOLD, true, InputEvent::NONE) ==
+        os::NavAction::OPEN_MENU);
+  CHECK(os::decideHomeAction(InputEvent::PRESS, false, InputEvent::NONE) ==
+        os::NavAction::HOME_REACT_PRESS);
+  CHECK(os::decideHomeAction(InputEvent::HOLD, false, InputEvent::NONE) ==
+        os::NavAction::OPEN_MENU);
+
+  // touch wins over gyro when both fire in the same loop pass
+  CHECK(os::decideHomeAction(InputEvent::TAP, true, InputEvent::UP) ==
+        os::NavAction::HOME_REACT_TAP);
+}
+
+// ------------------------------------------------------------
+// 13. 0.7.0 gyro wake policy: the tilt gesture that wakes the device
+//     is consumed by the power manager ALONE. gateGyroForNav() is
+//     the pure decision main.cpp executes: swallow on the wake poll,
+//     swallow during the post-wake cooldown, transparent otherwise.
+// ------------------------------------------------------------
+void test_gyro_wake_suppression() {
+  using hal::InputEvent;
+
+  // the cooldown constant is the documented 500 ms (> the 250 ms
+  // engine rate limit, so the wake gesture is fully spent first)
+  CHECK(os::GYRO_WAKE_COOLDOWN_MS == 500);
+
+  // THE WAKE POLL: the event that woke the device must never navigate
+  CHECK(os::gateGyroForNav(InputEvent::UP, true, 0) == InputEvent::NONE);
+  CHECK(os::gateGyroForNav(InputEvent::DOWN, true, 0) == InputEvent::NONE);
+
+  // POST-WAKE COOLDOWN: any gyro event inside the window is swallowed
+  CHECK(os::gateGyroForNav(InputEvent::UP, false, 0) == InputEvent::NONE);
+  CHECK(os::gateGyroForNav(InputEvent::DOWN, false, 1) == InputEvent::NONE);
+  CHECK(os::gateGyroForNav(InputEvent::DOWN, false,
+                           os::GYRO_WAKE_COOLDOWN_MS - 1) ==
+        InputEvent::NONE);
+
+  // COOLDOWN EXPIRY (boundary): navigation is live again — fresh
+  // HOME-to-MENU and MENU UP/DOWN events pass unchanged
+  CHECK(os::gateGyroForNav(InputEvent::UP, false,
+                           os::GYRO_WAKE_COOLDOWN_MS) == InputEvent::UP);
+  CHECK(os::gateGyroForNav(InputEvent::DOWN, false,
+                           os::GYRO_WAKE_COOLDOWN_MS) == InputEvent::DOWN);
+  CHECK(os::gateGyroForNav(InputEvent::UP, false,
+                           os::GYRO_WAKE_COOLDOWN_MS + 1234) ==
+        InputEvent::UP);
+
+  // BEFORE ANY WAKE (millis() since boot < any wake): fully transparent
+  CHECK(os::gateGyroForNav(InputEvent::UP, false, UINT32_MAX) ==
+        InputEvent::UP);
+  CHECK(os::gateGyroForNav(InputEvent::DOWN, false, UINT32_MAX) ==
+        InputEvent::DOWN);
+
+  // NONE stays NONE in every case (the gate never fabricates events)
+  CHECK(os::gateGyroForNav(InputEvent::NONE, true, 0) == InputEvent::NONE);
+  CHECK(os::gateGyroForNav(InputEvent::NONE, false, 0) ==
+        InputEvent::NONE);
+  CHECK(os::gateGyroForNav(InputEvent::NONE, false, UINT32_MAX) ==
+        InputEvent::NONE);
+}
+
+// ------------------------------------------------------------
+// 14. Wake-suppression integration with the HOME decision: the wake
+//     tilt cannot open the menu; a fresh gesture after the cooldown
+//     opens it exactly as before; the touch wake path and touch
+//     navigation are untouched by the gate.
+// ------------------------------------------------------------
+void test_wake_gesture_never_opens_menu() {
+  using hal::InputEvent;
+
+  // the wake tilt (UP/DOWN) on the wake poll: no OPEN_MENU, no action
+  CHECK(os::decideHomeAction(
+            InputEvent::NONE, true,
+            os::gateGyroForNav(InputEvent::UP, true, 0)) ==
+        os::NavAction::NONE);
+  CHECK(os::decideHomeAction(
+            InputEvent::NONE, true,
+            os::gateGyroForNav(InputEvent::DOWN, true, 0)) ==
+        os::NavAction::NONE);
+
+  // during the cooldown: still no menu from gyro
+  CHECK(os::decideHomeAction(
+            InputEvent::NONE, true,
+            os::gateGyroForNav(InputEvent::UP, false,
+                               os::GYRO_WAKE_COOLDOWN_MS - 1)) ==
+        os::NavAction::NONE);
+
+  // after the cooldown a fresh tilt gesture opens the menu as before
+  CHECK(os::decideHomeAction(
+            InputEvent::NONE, true,
+            os::gateGyroForNav(InputEvent::UP, false,
+                               os::GYRO_WAKE_COOLDOWN_MS)) ==
+        os::NavAction::OPEN_MENU);
+
+  // touch wake path untouched: a PRESS on the wake poll still reacts
+  CHECK(os::decideHomeAction(
+            InputEvent::PRESS, true,
+            os::gateGyroForNav(InputEvent::NONE, true, 0)) ==
+        os::NavAction::HOME_REACT_PRESS);
+  // touch navigation works during the gyro cooldown too (the gate
+  // only ever touches gyro events)
+  CHECK(os::decideHomeAction(
+            InputEvent::HOLD, true,
+            os::gateGyroForNav(InputEvent::UP, false, 0)) ==
+        os::NavAction::OPEN_MENU);
+}
+
 }  // namespace
 
 void run_shell_nav_tests() {
@@ -520,4 +660,7 @@ void run_shell_nav_tests() {
   test_app_exit_returns_to_menu();
   test_one_gesture_one_action();
   test_decoder_gesture_durations();
+  test_gyro_nav_integration();
+  test_gyro_wake_suppression();
+  test_wake_gesture_never_opens_menu();
 }
