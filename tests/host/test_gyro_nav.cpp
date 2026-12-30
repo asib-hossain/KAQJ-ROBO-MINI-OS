@@ -34,6 +34,21 @@
 //  5. No duplicate navigation events (engine: one tilt = one event;
 //     routing: one delivered event = one row; wake tilts consumed by
 //     the power manager reach neither the root menu nor any app list).
+//
+// 0.7.0 same-cycle priority task (§9-§11): the executor's APP branch
+// called app->update() TWICE per poll (gyroEv, then ev), and every
+// gyro-navigable list screen treats TAP and DOWN as the same action —
+// so a tilt landing in the same poll as a release-classified touch
+// gesture produced TWO navigation actions (DOWN+TAP moved two rows,
+// UP+TAP netted zero, DOWN+MEDIUM_HOLD launched the newly highlighted
+// entry). The fix is a pure gate in the shared routing layer:
+// os::gateGyroForAppCycle(touchEv, gyroEv) — the touch gesture wins
+// the cycle (the same priority the MENU else-if chain and the HOME
+// decision already apply), PRESS/NONE never block a tilt, and the
+// gate is stateless per cycle. Covered here at three levels: the pure
+// gate table, the full combined-cycle routing sim (touch AND gyro
+// events together, all screens, exactly the executor's decision
+// order), and cross-cycle sequences proving no suppression leaks.
 // ============================================================
 #include <stdint.h>
 
@@ -85,12 +100,16 @@ int countEvents(hal::GyroTiltEngine& e, float angleDeg, uint32_t start,
 }
 
 // ------------------------------------------------------------
-// GyroNavSim — the shell's gyro routing path, end to end, without
-// hardware. Same decision order as main.cpp loop() + handleInput():
+// GyroNavSim — the shell's routing path, end to end, without
+// hardware. One pollCycle() call = ONE polling cycle of main.cpp
+// loop() + handleInput() for a FULL event pair (touch + gyro):
 // wake gate (gateGyroForNav) -> screen decision (pure shell_nav) ->
-// executor effects on the REAL models/apps. Touch events are always
-// NONE here; the touch language is covered by test_shell_nav.cpp and
-// the per-app suites, plus the touch-regression checks below.
+// same-cycle priority (gateGyroForAppCycle) -> executor effects on
+// the REAL models/apps. The decisions call the REAL pure functions
+// in the SAME order the executor wires them; only the executor's
+// thin effects (menu prev/next, screen flips, one update() call per
+// delivered event) are replicated here, because main.cpp itself is
+// the firmware entry point and not host-linkable.
 // ------------------------------------------------------------
 struct GyroNavSim {
   os::MenuModel menu;
@@ -119,14 +138,27 @@ struct GyroNavSim {
     if (os::App* a = app()) a->begin();
   }
 
-  // One poll of the gyro routing path (exactly what main.cpp runs for
-  // a gyro event; wake policy included).
-  void pollGyro(InputEvent gyroEv, bool wokeThisPoll = false,
-                uint32_t wakeAgeMs = UINT32_MAX) {
+  // One full polling cycle with BOTH HAL events, exactly as main.cpp
+  // runs them (wake policy + same-cycle priority included).
+  // `touchGestureMs` stands in for TouchDecoder::lastGestureMs() of
+  // the event that produced `touchEv` (LONG_HOLD disambiguation).
+  void pollCycle(InputEvent touchEv, InputEvent gyroEv,
+                 bool wokeThisPoll = false,
+                 uint32_t wakeAgeMs = UINT32_MAX,
+                 uint32_t touchGestureMs = 0) {
+    // main.cpp loop(): a wake flips the shell to the home face
+    // (enterHome) BEFORE the router sees this cycle's events.
+    if (wokeThisPoll) screen = os::NavScreen::HOME;
     const InputEvent gated =
         os::gateGyroForNav(gyroEv, wokeThisPoll, wakeAgeMs);
     if (screen == os::NavScreen::HOME) {
-      switch (os::decideHomeAction(InputEvent::NONE, gyroReady, gated)) {
+      // HOME: every touch event is decided BEFORE any gyro event
+      // (decideHomeAction's own priority order).
+      switch (os::decideHomeAction(touchEv, gyroReady, gated)) {
+        case os::NavAction::HOME_REACT_PRESS:
+        case os::NavAction::HOME_REACT_TAP:
+          // The face reaction — no navigation action to observe.
+          break;
         case os::NavAction::OPEN_MENU:
           menu.reset();
           screen = os::NavScreen::MENU;
@@ -137,12 +169,20 @@ struct GyroNavSim {
       return;
     }
     if (screen == os::NavScreen::MENU) {
-      // Touch decision with a NONE touch event is NONE, so the gyro
-      // branch runs — same as the executor's else-if chain.
-      if (gyroReady) {
-        const os::NavAction a = os::decideMenuGyroAction(gated);
-        if (a == os::NavAction::MENU_PREV) menu.prev();
-        else if (a == os::NavAction::MENU_NEXT) menu.next();
+      // Touch decision first; the gyro row step only runs when the
+      // touch decision was NONE — the executor's else-if chain.
+      const os::NavAction a =
+          os::decideMenuAction(touchEv, touchGestureMs);
+      if (a == os::NavAction::MENU_NEXT) {
+        menu.next();  // silent: list navigation
+      } else if (a == os::NavAction::MENU_SELECT) {
+        launch(os::menuAppSlot(menu.current()));
+      } else if (a == os::NavAction::MENU_BACK_FACE) {
+        screen = os::NavScreen::HOME;
+      } else if (gyroReady) {
+        const os::NavAction g = os::decideMenuGyroAction(gated);
+        if (g == os::NavAction::MENU_PREV) menu.prev();
+        else if (g == os::NavAction::MENU_NEXT) menu.next();
       }
       return;
     }
@@ -151,15 +191,29 @@ struct GyroNavSim {
       screen = os::NavScreen::MENU;
       return;
     }
-    if (os::decideAppAction(InputEvent::NONE, a->consumesAllGestures()) ==
+    if (os::decideAppAction(touchEv, a->consumesAllGestures()) ==
         os::NavAction::APP_TO_MENU) {
       screen = os::NavScreen::MENU;
       return;
     }
-    if (os::decideAppGyroAction(gated, a->acceptsGyroNav()) ==
+    // Same-cycle priority (0.7.0): a release-classified touch gesture
+    // wins, the tilt is consumed for this cycle — exactly the line
+    // the executor runs before decideAppGyroAction.
+    const InputEvent appGyroEv =
+        os::gateGyroForAppCycle(touchEv, gated);
+    if (os::decideAppGyroAction(appGyroEv, a->acceptsGyroNav()) ==
         os::NavAction::APP_GYRO_EVENT) {
-      a->update(kNow, gated);
+      a->update(kNow, appGyroEv);
     }
+    a->update(kNow, touchEv);
+    if (a->exitRequested()) screen = os::NavScreen::MENU;
+  }
+
+  // Gyro-only poll (the touch HAL produced nothing): every pre-existing
+  // call site flows through the SAME combined-cycle routing.
+  void pollGyro(InputEvent gyroEv, bool wokeThisPoll = false,
+                uint32_t wakeAgeMs = UINT32_MAX) {
+    pollCycle(InputEvent::NONE, gyroEv, wokeThisPoll, wakeAgeMs);
   }
 };
 
@@ -485,13 +539,27 @@ void run_gyro_nav_tests() {
     sim.pollGyro(InputEvent::DOWN, false, os::GYRO_WAKE_COOLDOWN_MS);
     CHECK(sim.menu.index() == (uint8_t)((idx + 1) % sim.menu.count()));
 
-    // Wake/cooldown tilts never land in an app list either.
+    // Wake/cooldown tilts never land in an app list either. The wake
+    // cycle itself returns the shell to the home face (loop(): enterHome
+    // before routing) — the consumed tilt navigates nothing there.
     sim.launch(2);
     CHECK(sim.settings.model().current() == os::SettingsItem::CONTRAST);
     sim.pollGyro(InputEvent::DOWN, true, 0);
-    sim.pollGyro(InputEvent::DOWN, false, 0);
+    CHECK(sim.screen == os::NavScreen::HOME);  // wake -> home face
     CHECK(sim.settings.model().current() == os::SettingsItem::CONTRAST);
-    sim.pollGyro(InputEvent::DOWN, false, UINT32_MAX);
+
+    // An app list open DURING the cooldown window (direct launch, as
+    // the shell only reaches an app list this fast through the sim):
+    // the wake gate swallows the tilt before any screen logic, so the
+    // list cannot navigate and the screen cannot flip.
+    sim.launch(2);
+    sim.pollGyro(InputEvent::DOWN, false, 0);
+    CHECK(sim.screen == os::NavScreen::APP);
+    CHECK(sim.settings.model().current() == os::SettingsItem::CONTRAST);
+
+    // Past the cooldown the same tilt navigates the app list again.
+    sim.pollGyro(InputEvent::DOWN, false, os::GYRO_WAKE_COOLDOWN_MS);
+    CHECK(sim.screen == os::NavScreen::APP);
     CHECK(sim.settings.model().current() ==
           os::SettingsItem::SLEEP_TIMEOUT);
   }
@@ -628,5 +696,238 @@ void run_gyro_nav_tests() {
     CHECK(os::decideAppGyroAction(InputEvent::DOWN,
                                   clock.acceptsGyroNav()) ==
           os::NavAction::NONE);
+  }
+
+  // =========================================================
+  // 9. Same-cycle conflict: a tilt and a touch gesture arriving in
+  //    ONE polling cycle produce exactly ONE navigation action.
+  //
+  //    Pre-fix bug (executor delivered gyroEv AND ev to the app in
+  //    the same poll): every list screen treats TAP and DOWN as the
+  //    same action, so DOWN+TAP moved TWO rows, UP+TAP moved none,
+  //    and DOWN+MEDIUM_HOLD moved the selection right before the
+  //    launch (accidental app selection).
+  // =========================================================
+
+  // 9a. The pure priority gate: release-classified touch gestures
+  //     suppress the same-cycle tilt; PRESS/NONE never block it; no
+  //     tilt means the gate is transparent.
+  {
+    CHECK(os::gateGyroForAppCycle(InputEvent::TAP, InputEvent::DOWN) ==
+          InputEvent::NONE);
+    CHECK(os::gateGyroForAppCycle(InputEvent::TAP, InputEvent::UP) ==
+          InputEvent::NONE);
+    CHECK(os::gateGyroForAppCycle(InputEvent::MEDIUM_HOLD,
+                                  InputEvent::DOWN) == InputEvent::NONE);
+    CHECK(os::gateGyroForAppCycle(InputEvent::MEDIUM_HOLD,
+                                  InputEvent::UP) == InputEvent::NONE);
+    CHECK(os::gateGyroForAppCycle(InputEvent::LONG_HOLD,
+                                  InputEvent::DOWN) == InputEvent::NONE);
+    CHECK(os::gateGyroForAppCycle(InputEvent::LONG_HOLD,
+                                  InputEvent::UP) == InputEvent::NONE);
+    CHECK(os::gateGyroForAppCycle(InputEvent::PRESS,
+                                  InputEvent::DOWN) == InputEvent::DOWN);
+    CHECK(os::gateGyroForAppCycle(InputEvent::PRESS,
+                                  InputEvent::UP) == InputEvent::UP);
+    CHECK(os::gateGyroForAppCycle(InputEvent::NONE,
+                                  InputEvent::DOWN) == InputEvent::DOWN);
+    CHECK(os::gateGyroForAppCycle(InputEvent::NONE,
+                                  InputEvent::UP) == InputEvent::UP);
+    CHECK(os::gateGyroForAppCycle(InputEvent::TAP,
+                                  InputEvent::NONE) == InputEvent::NONE);
+    CHECK(os::gateGyroForAppCycle(InputEvent::NONE,
+                                  InputEvent::NONE) == InputEvent::NONE);
+  }
+
+  // 9b. Games Hub SELECT: gyro DOWN + touch TAP in one cycle = ONE row.
+  {
+    GyroNavSim sim;
+    sim.launch(4);
+    CHECK(sim.hub.selectedGame() == 0);
+    sim.pollCycle(InputEvent::TAP, InputEvent::DOWN);
+    CHECK(sim.hub.selectedGame() == 1);  // one step, NOT two
+    CHECK(sim.hub.inSelect());           // nothing launched
+  }
+
+  // 9c. Games Hub SELECT: gyro UP + touch TAP in one cycle = exactly
+  //     ONE action: the TAP's step (touch wins). Pre-fix this pair
+  //     delivered BOTH events and netted ZERO movement — the tilt
+  //     stepped back and the tap stepped forward again, so the user
+  //     saw their tap do nothing.
+  {
+    GyroNavSim sim;
+    sim.launch(4);
+    sim.pollCycle(InputEvent::TAP, InputEvent::UP);
+    CHECK(sim.hub.selectedGame() == 1);  // the tap's one step, not zero
+    CHECK(sim.hub.inSelect());
+  }
+
+  // 9d. Settings list: same-cycle conflicts move exactly one row and
+  //     never adjust a value (selection only, dirty flag stays false).
+  {
+    GyroNavSim sim;
+    sim.launch(2);
+    const os::OsSettings before = sim.settings.settings();
+    sim.pollCycle(InputEvent::TAP, InputEvent::DOWN);
+    CHECK(sim.settings.model().current() ==
+          os::SettingsItem::SLEEP_TIMEOUT);
+    sim.pollCycle(InputEvent::TAP, InputEvent::UP);
+    CHECK(sim.settings.model().current() == os::SettingsItem::VOLUME);
+    CHECK(!sim.settings.dirty());
+    CHECK(sim.settings.settings().contrast == before.contrast);
+    CHECK(sim.settings.settings().volume == before.volume);
+    CHECK(sim.settings.settings().sleepTimeout == before.sleepTimeout);
+  }
+
+  // 9e. Timer preset list: gyro DOWN + touch TAP in one cycle = ONE
+  //     preset step, countdown never starts.
+  {
+    GyroNavSim sim;
+    sim.launch(5);
+    sim.pollCycle(InputEvent::TAP, InputEvent::DOWN);
+    CHECK(sim.timer.model().presetIndex() == 1);  // 30 s, one step only
+    CHECK(sim.timer.model().phase() == os::TimerPhase::SET);
+    sim.pollCycle(InputEvent::TAP, InputEvent::UP);
+    CHECK(sim.timer.model().presetIndex() == 2);  // the tap's one step
+    CHECK(sim.timer.model().phase() == os::TimerPhase::SET);
+  }
+
+  // 9f. Games Hub: gyro DOWN + MEDIUM_HOLD in one cycle — the launch
+  //     acts on the PRE-TILT selection with NO movement (pre-fix the
+  //     tilt moved the selection and the hold then launched the newly
+  //     highlighted game: accidental app selection).
+  {
+    GyroNavSim sim;
+    sim.launch(4);  // selection 0 = Jump
+    sim.pollCycle(InputEvent::MEDIUM_HOLD, InputEvent::DOWN);
+    CHECK(sim.hub.inGame());
+    CHECK(sim.hub.selectedGame() == 0);  // Jump — the selection the
+                                         // user held on, unmoved
+  }
+
+  // 9g. Games Hub select: LONG_HOLD (exit) + gyro DOWN in one cycle —
+  //     the shell returns to the menu and no row moved.
+  {
+    GyroNavSim sim;
+    sim.launch(4);
+    sim.pollCycle(InputEvent::LONG_HOLD, InputEvent::DOWN);
+    CHECK(sim.screen == os::NavScreen::MENU);  // exit honored
+    CHECK(sim.hub.selectedGame() == 0);        // selection untouched
+    CHECK(!sim.hub.inGame());
+  }
+
+  // 9h. Non-hub app: LONG_HOLD (universal back) + gyro DOWN in one
+  //     cycle — the shell pre-empts the back gesture before any gyro
+  //     delivery; exactly one action (exit), no movement.
+  {
+    GyroNavSim sim;
+    sim.launch(2);
+    sim.pollCycle(InputEvent::LONG_HOLD, InputEvent::DOWN);
+    CHECK(sim.screen == os::NavScreen::MENU);
+    CHECK(sim.settings.model().current() == os::SettingsItem::CONTRAST);
+  }
+
+  // 9i. PRESS + tilt in one cycle: PRESS is the instant contact event
+  //     (no app-list action — every list screen ignores it), so the
+  //     tilt still navigates, exactly like the MENU screen where the
+  //     gyro branch runs whenever the touch decision was NONE.
+  {
+    GyroNavSim sim;
+    sim.launch(2);
+    sim.pollCycle(InputEvent::PRESS, InputEvent::DOWN);
+    CHECK(sim.settings.model().current() ==
+          os::SettingsItem::SLEEP_TIMEOUT);
+  }
+
+  // 9j. Root menu: touch TAP + gyro DOWN in one cycle = ONE row (the
+  //     else-if chain already resolved this; pinned here at the
+  //     combined-cycle level).
+  {
+    GyroNavSim sim;
+    sim.screen = os::NavScreen::MENU;
+    sim.menu.reset();  // row 0 = Clock
+    sim.pollCycle(InputEvent::TAP, InputEvent::DOWN);
+    CHECK(sim.menu.index() == 1);  // one step, not two
+  }
+
+  // 9k. HOME face: touch TAP + tilt in one cycle = the face reaction
+  //     only; the tilt does NOT also open the menu (decideHomeAction
+  //     checks every touch event before any gyro event).
+  {
+    GyroNavSim sim;
+    CHECK(sim.screen == os::NavScreen::HOME);
+    sim.pollCycle(InputEvent::TAP, InputEvent::DOWN);
+    CHECK(sim.screen == os::NavScreen::HOME);
+  }
+
+  // =========================================================
+  // 10. Consecutive polling cycles: the same-cycle gate is stateless
+  //     — events arriving in SEPARATE cycles each produce their own
+  //     action (no suppression leaks across cycles, and no queueing
+  //     that would replay the tilt one cycle later).
+  // =========================================================
+  {
+    GyroNavSim sim;
+    sim.launch(4);
+    sim.pollCycle(InputEvent::NONE, InputEvent::DOWN);  // N: gyro only
+    CHECK(sim.hub.selectedGame() == 1);
+    sim.pollCycle(InputEvent::TAP, InputEvent::NONE);   // N+1: touch only
+    CHECK(sim.hub.selectedGame() == 2);
+    sim.pollCycle(InputEvent::TAP, InputEvent::DOWN);   // N+2: conflict
+    CHECK(sim.hub.selectedGame() == 3);                 // one action
+    sim.pollCycle(InputEvent::NONE, InputEvent::UP);    // N+3: gyro only
+    CHECK(sim.hub.selectedGame() == 2);
+  }
+
+  // Settings across cycles: gyro step, touch step, conflict step —
+  // each cycle acts exactly once.
+  {
+    GyroNavSim sim;
+    sim.launch(2);
+    sim.pollCycle(InputEvent::NONE, InputEvent::DOWN);
+    CHECK(sim.settings.model().current() ==
+          os::SettingsItem::SLEEP_TIMEOUT);
+    sim.pollCycle(InputEvent::TAP, InputEvent::NONE);
+    CHECK(sim.settings.model().current() == os::SettingsItem::VOLUME);
+    sim.pollCycle(InputEvent::TAP, InputEvent::DOWN);
+    CHECK(sim.settings.model().current() == os::SettingsItem::GAME_SFX);
+    CHECK(!sim.settings.dirty());  // navigation never adjusts values
+  }
+
+  // =========================================================
+  // 11. Wake gesture followed by navigation: the wake tilt is consumed
+  //     by the power manager ALONE (existing §5c contract), a touch
+  //     gesture in the SAME wake cycle still acts (touch is never
+  //     wake-gated), and after the cooldown BOTH channels navigate
+  //     again — end to end: wake -> menu -> launch -> tilt.
+  // =========================================================
+  {
+    GyroNavSim sim;
+    // Wake cycle carrying a touch TAP as well: the tilt is consumed
+    // (wake), the TAP is the face reaction — no navigation anywhere.
+    sim.pollCycle(InputEvent::TAP, InputEvent::DOWN, true, 0);
+    CHECK(sim.screen == os::NavScreen::HOME);
+
+    // Inside the cooldown nothing navigates either.
+    sim.pollCycle(InputEvent::NONE, InputEvent::DOWN, false,
+                  os::GYRO_WAKE_COOLDOWN_MS - 1);
+    CHECK(sim.screen == os::NavScreen::HOME);
+
+    // After the cooldown the tilt opens the menu again.
+    sim.pollCycle(InputEvent::NONE, InputEvent::DOWN, false,
+                  os::GYRO_WAKE_COOLDOWN_MS);
+    CHECK(sim.screen == os::NavScreen::MENU);
+    CHECK(sim.menu.index() == 0);  // menu.reset() on entry
+
+    // Touch navigation works right after the wake (never suppressed).
+    sim.pollCycle(InputEvent::TAP, InputEvent::NONE);
+    CHECK(sim.menu.index() == 1);  // Games row
+
+    // Select via MEDIUM_HOLD and tilt-navigate the hub list.
+    sim.pollCycle(InputEvent::MEDIUM_HOLD, InputEvent::NONE);
+    CHECK(sim.screen == os::NavScreen::APP);
+    CHECK(sim.hub.inSelect());
+    sim.pollCycle(InputEvent::NONE, InputEvent::DOWN);
+    CHECK(sim.hub.selectedGame() == 1);
   }
 }
