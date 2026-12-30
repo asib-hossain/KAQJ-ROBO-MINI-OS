@@ -55,8 +55,8 @@ NavAction decideMenuAction(hal::InputEvent ev, uint32_t lastGestureMs) {
       return NavAction::MENU_SELECT;
 
     default:
-      // PRESS / NONE / gyro events are not menu actions (gyro row
-      // navigation stays in the executor's gyro branch, as in 0.6.4).
+      // PRESS / NONE / gyro events are not menu touch actions (the
+      // menu gyro row steps are decided by decideMenuGyroAction).
       return NavAction::NONE;
   }
 }
@@ -70,6 +70,30 @@ NavAction decideAppAction(hal::InputEvent ev, bool appConsumesAllGestures) {
     return NavAction::APP_TO_MENU;
   }
   return NavAction::APP_EVENT;
+}
+
+NavAction decideMenuGyroAction(hal::InputEvent gyroEv) {
+  // Faithful extraction of the 0.7.0 executor's menu gyro branch:
+  // UP = previous row, DOWN = next row; everything else (touch
+  // release classifications, PRESS, NONE) is not a gyro row step.
+  if (gyroEv == hal::InputEvent::UP) return NavAction::MENU_PREV;
+  if (gyroEv == hal::InputEvent::DOWN) return NavAction::MENU_NEXT;
+  return NavAction::NONE;
+}
+
+NavAction decideAppGyroAction(hal::InputEvent gyroEv,
+                              bool appAcceptsGyroNav) {
+  // 0.7.0 gyro list navigation: route the tilt INTO the active app's
+  // own list (games hub select screen, settings list, timer preset
+  // screen). Only UP/DOWN on an app that currently accepts gyro nav
+  // is delivered; every other case consumes the event so a tilt can
+  // never disturb in-game inputs and never leaks to the root menu.
+  if ((gyroEv == hal::InputEvent::UP ||
+       gyroEv == hal::InputEvent::DOWN) &&
+      appAcceptsGyroNav) {
+    return NavAction::APP_GYRO_EVENT;
+  }
+  return NavAction::NONE;
 }
 
 hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
