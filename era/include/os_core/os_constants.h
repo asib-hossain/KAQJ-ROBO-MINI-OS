@@ -64,7 +64,36 @@ namespace os {
 //         the full navigation regression suite (menu launches, back
 //         gestures, one-gesture-one-action, registry IDs). See the
 //         0.6.5 report.
-constexpr const char* FIRMWARE_VERSION = "0.6.5";
+// 0.7.0 = OPTIONAL GYROSCOPE INPUT on 0.6.5 (touch navigation and
+//         every other subsystem unchanged): a MPU6050 (GY-521)
+//         accelerometer/gyro may be attached to the shared display
+//         I2C bus as a SECOND, strictly optional input source —
+//         tilt navigation. The provisional GyroInput stub is
+//         replaced by a register-correct driver: WHO_AM_I identity
+//         check, full init sequence, 14-byte burst read, and the
+//         data-ready sampling protocol (a frame is read only after
+//         the sensor's INT_STATUS.DATA_RDY flag, so every accepted
+//         sample is a genuinely new 100 Hz measurement; calibration
+//         collects 50 distinct fresh frames under an init deadline;
+//         a stall watchdog and the 5-consecutive-bus-error rule
+//         auto-disable a failing sensor). Decisions come from a
+//         pure, host-tested tilt engine (hal/gyro_math): per-axis
+//         bias + variance gate, atan2 tilt angle, EMA smoothing,
+//         motion gate, 22 deg trigger / 12 deg release hysteresis,
+//         3-consecutive-sample debounce, 250 ms rate limit,
+//         UP/DOWN menu mapping. Gesture language mirrors touch:
+//         HOME tilt opens the menu, MENU tilt = prev/next row; apps
+//         are never gyro-routed. Wake policy: the tilt that wakes
+//         the device from soft sleep is consumed by the power
+//         manager ALONE and never also navigates (500 ms nav
+//         cooldown + the engine's fresh-neutral re-arm). An absent,
+//         mis-wired, or failing sensor never blocks boot — the OS
+//         continues touch-only. The gyro is enabled in the two
+//         Super Mini hardware profiles and disabled everywhere else
+//         (enabling elsewhere = JSON edit + rebuild, never an OS
+//         change). Host-tested only; physical tilt navigation is
+//         HARDWARE-PENDING (see docs/GYRO-MPU6050.md).
+constexpr const char* FIRMWARE_VERSION = "0.7.0";
 
 // Frame cadence (~30 fps) inherited from the verified face engine tests.
 constexpr uint32_t FRAME_MS = 33;
