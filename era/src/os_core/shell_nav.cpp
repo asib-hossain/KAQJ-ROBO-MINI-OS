@@ -117,6 +117,23 @@ hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
   return gyroEv;
 }
 
+hal::InputEvent gateGyroForAppCycle(hal::InputEvent touchEv,
+                                    hal::InputEvent gyroEv) {
+  if (gyroEv == hal::InputEvent::NONE) return hal::InputEvent::NONE;
+  // Same-cycle conflict: a release-classified touch gesture wins —
+  // exactly one navigation action this cycle, the tilt is consumed.
+  // PRESS is the instant contact event (no app-list action) and NONE
+  // is a plain animation tick; neither ever blocks the tilt — the
+  // MENU screen's else-if chain behaves the same way (the gyro branch
+  // runs whenever the touch decision was NONE, including PRESS).
+  if (touchEv == hal::InputEvent::TAP ||
+      touchEv == hal::InputEvent::MEDIUM_HOLD ||
+      touchEv == hal::InputEvent::LONG_HOLD) {
+    return hal::InputEvent::NONE;
+  }
+  return gyroEv;
+}
+
 uint8_t menuAppSlot(MenuItem item) {
   switch (item) {
     case MenuItem::CLOCK: return 0;

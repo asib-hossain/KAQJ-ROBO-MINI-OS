@@ -133,6 +133,40 @@ NavAction decideAppAction(hal::InputEvent ev, bool appConsumesAllGestures);
 NavAction decideAppGyroAction(hal::InputEvent gyroEv,
                               bool appAcceptsGyroNav);
 
+// 0.7.0 same-cycle event priority (one gesture, one action): the APP
+// screen is the only screen where a touch event and a gyro tilt can
+// BOTH reach the app in one polling cycle. The MENU branch already
+// resolves that conflict with its else-if chain (the touch decision
+// runs first; the gyro row step only runs when the touch decision was
+// NONE) and the HOME decision checks every touch event before any
+// gyro event — but the APP executor delivered the tilt AND the touch
+// event in the same cycle, and every gyro-navigable list screen
+// treats TAP and DOWN as the same action (games hub select, settings
+// list, timer presets). A tilt landing in the same poll as a touch
+// release therefore produced TWO navigation actions: DOWN + TAP moved
+// two rows, UP + TAP moved none (the tap swallowed by the tilt),
+// DOWN + MEDIUM_HOLD moved the selection and THEN launched the
+// newly highlighted entry — accidental app selection.
+//
+// gateGyroForAppCycle() applies the SAME priority the other screens
+// already use — the touch gesture wins, the tilt is consumed for this
+// cycle:
+//   - a release-classified touch gesture (TAP / MEDIUM_HOLD /
+//     LONG_HOLD) in the same cycle suppresses the tilt (returns NONE);
+//     the tilt engine has already latched (one event per completed
+//     tilt), so the losing gesture is simply not delivered — the same
+//     "conflicting gesture is consumed" policy as the wake gate above;
+//   - PRESS (the instant contact event — no app-list action) and NONE
+//     (a plain animation tick) never block the tilt, exactly like the
+//     MENU screen, where PRESS also lets the gyro branch run;
+//   - no tilt (gyroEv NONE) or a non-conflicting cycle: transparent —
+//     gyro-only and touch-only polls behave byte-identically to the
+//     pre-gate executor.
+// `touchEv` is the touch HAL event of the SAME polling cycle; `gyroEv`
+// is the (already wake-gated) tilt event of that cycle.
+hal::InputEvent gateGyroForAppCycle(hal::InputEvent touchEv,
+                                    hal::InputEvent gyroEv);
+
 // Menu row -> app-registry slot (the launch mapping, host-testable
 // so no menu row can ever silently route to a wrong/removed slot).
 // Returns appCount() for COUNT (invalid sentinel — never launchable).
