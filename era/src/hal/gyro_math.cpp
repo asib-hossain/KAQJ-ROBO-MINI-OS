@@ -68,6 +68,50 @@ float GyroTiltEngine::biasDps(int axis) const {
   return bias_[axis];
 }
 
+// ---- GyroSamplingGate: data-ready sampling protocol ----
+
+bool GyroSamplingGate::dueForFlagCheck(uint32_t now) const {
+  if (!haveFlagCheck_) return true;  // never checked yet
+  return (uint32_t)(now - lastFlagCheckMs_) >= flagCheckIntervalMs;
+}
+
+void GyroSamplingGate::noteFlagCheck(uint32_t now) {
+  lastFlagCheckMs_ = now;
+  haveFlagCheck_ = true;
+}
+
+void GyroSamplingGate::noteFreshFrame(uint32_t now) {
+  lastFreshMs_ = now;
+  haveFresh_ = true;
+}
+
+bool GyroSamplingGate::stalled(uint32_t now) const {
+  if (!haveFresh_) return false;  // watchdog armed by the first frame
+  return (uint32_t)(now - lastFreshMs_) > stallMs;
+}
+
+bool GyroSamplingGate::noteBusError() {
+  if (busErrors_ < kMaxConsecutiveBusErrors) ++busErrors_;
+  return busErrors_ >= kMaxConsecutiveBusErrors;  // auto-disable signal
+}
+
+void GyroSamplingGate::noteBusOk() { busErrors_ = 0; }
+
+bool GyroSamplingGate::calTimedOut(uint32_t startedMs, uint32_t now,
+                                   uint32_t accepted,
+                                   uint32_t required) const {
+  if (accepted >= required) return false;
+  return (uint32_t)(now - startedMs) > calTimeoutMs;
+}
+
+void GyroSamplingGate::reset() {
+  lastFlagCheckMs_ = 0;
+  haveFlagCheck_ = false;
+  lastFreshMs_ = 0;
+  haveFresh_ = false;
+  busErrors_ = 0;
+}
+
 // ---- runtime ----
 
 void GyroTiltEngine::reset() {

@@ -54,6 +54,83 @@ struct GyroSample {
   int16_t gz;
 };
 
+// ------------------------------------------------------------
+// GyroSamplingGate — pure MPU-6050 data-ready sampling protocol
+// (host-tested; the firmware driver GyroInput consults it before
+// every register transaction).
+//
+// WHY: the sensor updates its output registers at the configured
+// 100 Hz sample rate (one new frame every 10 ms), while the shell
+// loop polls far faster (and slows below 100 Hz while rendering).
+// Naively reading the registers on every loop poll therefore (a)
+// feeds the SAME stale frame to the tilt engine several times —
+// letting the debounce counter advance multiple steps per physical
+// sample — and (b) burns I2C bus time on duplicate reads.
+//
+// FIX (0.7.0 review): the driver enables the sensor's data-ready
+// interrupt source and polls the INT_STATUS register (0x3A). Bit 0
+// (DATA_RDY) is set by the sensor exactly when a NEW measurement is
+// available and clears when INT_STATUS is read. A 14-byte frame is
+// read ONLY after the flag was observed, so every accepted sample is
+// a genuinely new 100 Hz measurement — duplicates and stale frames
+// can never reach the engine, and the debounce counter advances
+// exactly once per physical sample. The flag check itself is rate-
+// limited by flagCheckIntervalMs (the sensor cannot produce anything
+// new faster than 10 ms; checking more often only wastes bus time
+// and CPU), which also bounds wake-from-sleep polling latency.
+//
+// The gate additionally owns the sensor-health policy:
+//   - stall watchdog: no fresh frame for stallMs while the sensor
+//     was previously delivering = sensor hung -> auto-disable;
+//   - consecutive bus-error strikes: noteBusError()/noteBusOk()
+//     implement the auto-disable-after-repeated-I2C-failures rule;
+//   - calibration deadline: 50 fresh frames must arrive within
+//     calTimeoutMs (100 Hz -> 500 ms nominal; the deadline rejects a
+//     wedged/slow sensor at init instead of shipping a bad bias).
+// ------------------------------------------------------------
+struct GyroSamplingGate {
+  uint32_t flagCheckIntervalMs = 4;  // min spacing of INT_STATUS checks
+  uint32_t stallMs = 250;            // 25 missed frames = sensor lost
+  uint32_t calTimeoutMs = 1500;      // init deadline for 50 fresh frames
+
+  // True when the driver may transact on the bus now (flag-check rate
+  // limit; before the first check it is always due).
+  bool dueForFlagCheck(uint32_t now) const;
+  void noteFlagCheck(uint32_t now);
+
+  // Call once per accepted (flagged, freshly read) frame. Arms the
+  // stall watchdog.
+  void noteFreshFrame(uint32_t now);
+
+  // True when the sensor was delivering frames and has now been
+  // silent for more than stallMs (hung sensor / INT_ENABLE lost).
+  // False until the first fresh frame arms the watchdog.
+  bool stalled(uint32_t now) const;
+
+  // Consecutive bus-error strikes: returns true when the sensor must
+  // auto-disable (kMaxConsecutiveBusErrors in a row). noteBusOk()
+  // clears the strike count on any successful transaction.
+  bool noteBusError();
+  void noteBusOk();
+
+  // Init-phase deadline: true when `accepted` fresh calibration
+  // frames have not arrived within calTimeoutMs of `startedMs`
+  // (`required` = the calibration sample target, 50).
+  bool calTimedOut(uint32_t startedMs, uint32_t now, uint32_t accepted,
+                   uint32_t required) const;
+
+  void reset();
+
+ private:
+  static constexpr uint8_t kMaxConsecutiveBusErrors = 5;
+
+  uint32_t lastFlagCheckMs_ = 0;
+  bool haveFlagCheck_ = false;
+  uint32_t lastFreshMs_ = 0;
+  bool haveFresh_ = false;
+  uint8_t busErrors_ = 0;
+};
+
 struct GyroTune {
   float triggerDeg = 22.0f;       // |angle| must reach this to arm an event
   float releaseDeg = 12.0f;       // |angle| must fall back below this to re-arm

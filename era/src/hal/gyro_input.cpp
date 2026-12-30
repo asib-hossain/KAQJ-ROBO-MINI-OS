@@ -11,6 +11,23 @@
 // labelling them "accel Y/Z"; those are actually GYRO_YOUT_H/ZOUT_H.
 // This driver burst-reads ACCEL_XOUT_H (0x3B) for accel and skips the
 // two temperature bytes, exactly per the MPU-6050 register map.
+//
+// 0.7.0 review fix — DATA-READY SAMPLING: the sensor delivers a new
+// measurement every 10 ms (SMPLRT_DIV=9, DLPF on -> 100 Hz), but the
+// shell loop polls at its own cadence (faster while idle, slower
+// while rendering full frames). Reading the registers on every poll
+// therefore handed the SAME stale frame to the tilt engine several
+// times (letting the debounce counter advance multiple steps per
+// physical sample) and wasted bus time on duplicate reads. The driver
+// now enables the sensor's data-ready interrupt source and polls
+// INT_STATUS (0x3A): bit 0 (DATA_RDY) is set exactly when a NEW
+// measurement is ready and clears when the register is read. A frame
+// is read ONLY after that flag was observed, so every accepted sample
+// is a genuinely new measurement, calibration collects 50 DISTINCT
+// fresh frames, and the debounce counter advances exactly once per
+// physical sample. The INT_STATUS check itself is rate-limited to
+// every ~4 ms (the sensor cannot produce anything new faster than
+// 10 ms), capping bus/CPU usage without adding perceptible latency.
 // ============================================================
 #include "gyro_input.h"
 
@@ -18,20 +35,12 @@
 
 namespace hal {
 
-namespace {
-// Calibration window: 50 samples ~4 ms apart (~200 ms). Must match
-// GyroTiltEngine's internal kCalSamples (50) or feedCalibration()
-// would never finalize.
-constexpr uint32_t kCalSamples = 50;
-constexpr uint32_t kCalStepMs = 4;
-}  // namespace
-
 GyroInput::GyroInput(const hw::HardwareProfile& profile)
     : p_(profile), engine_() {}
 
 bool GyroInput::begin() {
   ready_ = false;
-  consecutiveErrors_ = 0;
+  gate_.reset();
   if (!p_.gyroPresent || p_.gyroDriver == nullptr ||
       strcmp(p_.gyroDriver, "mpu6050") != 0)
     return false;  // profile ships without a gyro — nothing to probe
@@ -60,18 +69,54 @@ bool GyroInput::begin() {
       !writeReg(kRegGyroConfig, 0x00) || !writeReg(kRegAccelConfig, 0x00)) {
     return false;
   }
+  // 4. Data-ready signaling (0.7.0): INT_PIN_CFG = reset defaults
+  //    (pulse mode; INT_STATUS clears on an INT_STATUS read) and
+  //    INT_ENABLE.DATA_RDY_EN = 1. The INT PIN is not wired on this
+  //    board — only the INT_STATUS register flag is consumed. The
+  //    flag is verified by construction below: calibration can only
+  //    finish if the sensor raised it 50 times, so a device whose
+  //    data-ready signaling is broken fails init here (never at
+  //    runtime) and the shell continues touch-only.
+  if (!writeReg(kRegIntPinCfg, 0x00) || !writeReg(kRegIntEnable, 0x01)) {
+    return false;
+  }
+  // Clear any stale flag from before the interrupt source was enabled
+  // so calibration starts on a fresh frame boundary.
+  uint8_t st = 0;
+  if (!readRegs(kRegIntStatus, &st, 1)) return false;
   delay(10);
 
-  // 4. Gyro bias calibration (~200 ms, boot screen is up; the device
-  //    must be still — a moved device fails the variance gate and the
-  //    engine falls back to bias 0 with the motion gate active).
+  // 5. Gyro bias calibration: 50 DISTINCT data-ready frames (~500 ms
+  //    at 100 Hz; the boot screen is up and the device must be still
+  //    — a moved device fails the variance gate and the engine falls
+  //    back to bias 0 with the motion gate active). The loop never
+  //    reads the frame registers without the flag, so duplicates and
+  //    stale samples are structurally impossible; a sensor that
+  //    cannot deliver 50 fresh frames within the deadline fails init
+  //    (timeout) instead of calibrating on stale data.
   engine_.reset();
   engine_.startCalibration();
+  const uint32_t calStart = millis();
   GyroSample s;
-  for (uint32_t i = 0; i < kCalSamples; ++i) {
+  for (uint32_t accepted = 0; accepted < kCalSamples;) {
+    if (gate_.calTimedOut(calStart, millis(), accepted, kCalSamples)) {
+      return false;  // init timeout: sensor too slow / wedged -> disabled
+    }
+    if (!gate_.dueForFlagCheck(millis())) {
+      delay(1);  // wait out the flag-check rate limit (yield, not spin)
+      continue;
+    }
+    gate_.noteFlagCheck(millis());
+    if (!readRegs(kRegIntStatus, &st, 1)) return false;  // bus died mid-cal
+    if ((st & kIntDataReadyBit) == 0) {
+      if (gate_.stalled(millis())) return false;  // silent sensor -> disabled
+      delay(1);  // next data-ready window (10 ms apart) — yield, not spin
+      continue;
+    }
     if (!readSample(&s)) return false;  // bus died mid-calibration
     engine_.feedCalibration(s.gx, s.gy, s.gz);
-    delay(kCalStepMs);
+    gate_.noteFreshFrame(millis());     // arms the runtime stall watchdog
+    ++accepted;
   }
 
   ready_ = true;
@@ -109,15 +154,41 @@ bool GyroInput::readSample(GyroSample* out) {
 
 InputEvent GyroInput::poll(uint32_t now) {
   if (!ready_) return InputEvent::NONE;
-  GyroSample s;
-  if (!readSample(&s)) {
+
+  // Non-blocking data-ready protocol: rate-limited flag check (the
+  // sensor cannot deliver anything new faster than 10 ms; polling the
+  // flag more often only burns bus time and CPU), frame read only
+  // after a fresh-measurement flag, auto-disable on repeated bus
+  // failures (hot-unplug safe) or a stalled sensor.
+  if (!gate_.dueForFlagCheck(now)) return InputEvent::NONE;
+  gate_.noteFlagCheck(now);
+
+  uint8_t st = 0;
+  if (!readRegs(kRegIntStatus, &st, 1)) {
     // Tolerate transient bus glitches; after repeated failures the
     // sensor auto-disables (hot-unplug safe) until the next boot.
-    if (++consecutiveErrors_ >= kMaxConsecutiveErrors) ready_ = false;
+    if (gate_.noteBusError()) ready_ = false;
     return InputEvent::NONE;
   }
-  consecutiveErrors_ = 0;
-  return engine_.update(s, now);
+  gate_.noteBusOk();
+  if ((st & kIntDataReadyBit) == 0) {
+    // No new measurement since the last accepted frame — nothing to
+    // read (this is the normal fast-loop case). A sensor that stopped
+    // announcing frames altogether (hung / signaling lost) is
+    // auto-disabled by the stall watchdog instead of going silent
+    // forever.
+    if (gate_.stalled(now)) ready_ = false;
+    return InputEvent::NONE;
+  }
+
+  GyroSample s;
+  if (!readSample(&s)) {
+    if (gate_.noteBusError()) ready_ = false;
+    return InputEvent::NONE;
+  }
+  gate_.noteBusOk();
+  gate_.noteFreshFrame(now);
+  return engine_.update(s, now);  // exactly one engine step per new frame
 }
 
 }  // namespace hal
