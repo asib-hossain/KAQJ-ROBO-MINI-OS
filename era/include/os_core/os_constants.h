@@ -114,4 +114,15 @@ constexpr uint32_t AUDIO_SELECT_BEEP_MS = 70;
 // per-contact gate it produces exactly one random reaction.
 constexpr uint32_t TOUCH_LONG_MS = 350;
 
+// 0.7.0 gyro wake policy: a tilt gesture that wakes the device from
+// soft sleep is consumed by the power manager ALONE — the same event
+// must never also navigate (waking straight into the menu was a
+// review finding). After a wake, gyro events are ignored by
+// NAVIGATION for this cooldown window (touch behavior is untouched);
+// the tilt engine's hysteresis additionally requires the device to
+// return to neutral before it can fire again, so the gesture that
+// woke the device is fully spent before normal tilt navigation
+// resumes. 500 ms > the 250 ms engine rate limit on purpose.
+constexpr uint32_t GYRO_WAKE_COOLDOWN_MS = 500;
+
 }  // namespace os

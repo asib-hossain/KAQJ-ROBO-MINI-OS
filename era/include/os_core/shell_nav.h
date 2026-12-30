@@ -80,6 +80,25 @@ NavAction decideHomeAction(hal::InputEvent ev, bool gyroReady,
 // gesture that produced `ev` (the classified contact duration).
 NavAction decideMenuAction(hal::InputEvent ev, uint32_t lastGestureMs);
 
+// 0.7.0 gyro wake policy: a gyro event that wakes the device from
+// soft sleep belongs to the power manager ALONE. The shell loop polls
+// each HAL once and feeds the SAME events to the power manager (wake)
+// and the router (navigation) — without this gate, the wake tilt
+// would ALSO land in decideHomeAction and open the menu straight
+// after waking. gateGyroForNav() returns the gyro event the
+// NAVIGATION layer may consume this poll:
+//   - the wake poll's own event is swallowed (one gesture = one wake),
+//   - events inside the post-wake cooldown (GYRO_WAKE_COOLDOWN_MS)
+//     are swallowed (safe re-arm window after waking),
+//   - everything else passes through unchanged, so normal
+//     HOME-to-MENU opening and MENU UP/DOWN stepping behave exactly
+//     as before. Touch events never pass through this function — the
+//     wake touch path (PRESS reaction etc.) is untouched.
+// `wakeAgeMs`: milliseconds since the most recent wake; pass
+// UINT32_MAX when the device has not woken from sleep since boot.
+hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
+                               uint32_t wakeAgeMs);
+
 // APP screen (release-classified language, unchanged since 0.6.2):
 // LONG_HOLD = back to the menu unless the app consumes the whole
 // gesture language (games hub); every other event stays inside the

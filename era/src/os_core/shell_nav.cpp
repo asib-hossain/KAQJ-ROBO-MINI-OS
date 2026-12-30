@@ -72,6 +72,27 @@ NavAction decideAppAction(hal::InputEvent ev, bool appConsumesAllGestures) {
   return NavAction::APP_EVENT;
 }
 
+hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
+                               uint32_t wakeAgeMs) {
+  if (gyroEv == hal::InputEvent::NONE) return hal::InputEvent::NONE;
+  // 1. The wake gesture is spent: the power manager consumed it to
+  //    wake the device, so the navigation layer must never see it
+  //    (waking straight into the menu was the 0.7.0 review finding).
+  if (wokeThisPoll) return hal::InputEvent::NONE;
+  // 2. Short post-wake cooldown: swallow gyro events for the re-arm
+  //    window after waking. The tilt engine's hysteresis (release at
+  //    12°) independently requires the device to come back to neutral
+  //    before it can fire again, so this window only trims the tail
+  //    of the wake gesture; normal HOME/MENU tilt navigation resumes
+  //    right after.
+  if (wakeAgeMs != UINT32_MAX && wakeAgeMs < os::GYRO_WAKE_COOLDOWN_MS) {
+    return hal::InputEvent::NONE;
+  }
+  // 3. Outside wake handling the gate is transparent: HOME open-menu
+  //    and MENU UP/DOWN receive the event unchanged.
+  return gyroEv;
+}
+
 uint8_t menuAppSlot(MenuItem item) {
   switch (item) {
     case MenuItem::CLOCK: return 0;
