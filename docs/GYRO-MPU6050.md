@@ -37,15 +37,48 @@ Boot step 6 (`boot_sequence.cpp`) constructs `hal::GyroInput` and calls
 3. Register init per the datasheet: wake with clock = PLL (X-gyro
    reference), all axes enabled, DLPF 44 Hz, sample rate 100 Hz,
    ±250 dps gyro / ±2 g accel full scale.
-4. Gyro bias calibration: 50 frames over ~200 ms while the boot screen
-   is up. Per-axis mean becomes the bias; a per-axis standard-deviation
-   gate rejects a device that was being moved (bias falls back to 0 —
-   the engine still works via the absolute accel angle).
+4. Data-ready signaling enabled: `INT_ENABLE.DATA_RDY_EN = 1` (the INT
+   pin is not wired — only the `INT_STATUS` register flag is polled).
+5. Gyro bias calibration: **50 distinct data-ready frames** (~500 ms at
+   100 Hz) while the boot screen is up. Per-axis mean becomes the bias;
+   a per-axis standard-deviation gate rejects a device that was being
+   moved (bias falls back to 0 — the engine still works via the
+   absolute accel angle). The deadline (`gate.calTimeoutMs`, 1.5 s)
+   rejects a sensor that cannot deliver 50 genuinely-fresh frames —
+   init fails instead of calibrating on duplicate data.
 
-Every failure path returns `false` and the boot log prints
+Every failure path (absent sensor, wrong identity, bus error, init
+timeout) returns `false` and the boot log prints
 `[BOOT] input: gyro not present (optional)` — boot is never fatal.
 
-### Tilt pipeline (per poll, 100 Hz)
+### Sampling: the data-ready protocol (0.7.0 review fix)
+
+The sensor delivers one new measurement every 10 ms (100 Hz), but the
+shell loop runs at its own cadence — far faster while idle/sleeping,
+slower while full frames render. Reading the registers on every loop
+poll would feed the SAME stale frame to the tilt engine several times
+(debounce advancing multiple steps per physical sample) and waste bus
+time on duplicate reads.
+
+The driver therefore polls the `INT_STATUS` (0x3A) register, rate-
+limited to once per 4 ms: bit 0 (`DATA_RDY`) is set by the sensor
+exactly when a NEW measurement is ready and clears when the register
+is read. The 14-byte frame is read **only** after that flag was
+observed, so:
+
+- every accepted sample is a genuinely new 100 Hz measurement;
+- calibration counts 50 distinct frames (never duplicates);
+- the debounce counter advances exactly once per physical sample;
+- I2C traffic stays bounded: one 1-byte status read per ≥4 ms plus at
+  most one 14-byte frame read per new frame (≤100 per second).
+
+Health handling: 5 consecutive bus failures auto-disable the sensor,
+and a sensor that stops announcing frames for >250 ms (stall watchdog)
+is auto-disabled too — both until the next boot, touch-only, non-fatal.
+`poll()` never blocks; the only blocking I/O is at boot inside
+`begin()`.
+
+### Tilt pipeline (per accepted data-ready frame)
 
 `era/src/hal/gyro_math.cpp` (pure, host-tested) implements:
 
@@ -77,8 +110,19 @@ flips the mapping if a mount needs it. Tunables live in `GyroTune`
   untouched.
 - Power manager: a gyro event wakes from soft sleep exactly like a
   touch event (only validated events reach it).
-- I2C robustness: 5 consecutive failed bus reads auto-disable the
-  sensor (`ready()==false`) until the next boot — hot-unplug safe.
+- **Wake policy (0.7.0 review fix)**: the tilt gesture that wakes the
+  device is consumed by the power manager ALONE — the same event never
+  reaches navigation, so waking cannot immediately open the menu.
+  After a wake, gyro events are ignored by navigation for
+  `GYRO_WAKE_COOLDOWN_MS` (500 ms, `os_constants.h`; touch is
+  unaffected), and the tilt engine's hysteresis independently requires
+  the device to return to neutral (|angle| < 12°) before it can fire
+  again. Normal HOME-to-MENU opening and MENU UP/DOWN stepping resume
+  unchanged right after (pure decision: `os::gateGyroForNav`,
+  host-tested).
+- I2C robustness: 5 consecutive failed bus transactions auto-disable
+  the sensor (`ready()==false`) until the next boot — hot-unplug safe;
+  a hung sensor is caught by the data-ready stall watchdog.
 
 ## 3. Configuration (hardware profiles)
 
@@ -101,25 +145,37 @@ partitions), checkpoint vs this branch:
 
 | Target | RAM | Flash (delta) |
 | --- | --- | --- |
-| c3-super-mini-sh1106-passive-buzzer | 43,500 B (13.3%) — unchanged | 1,483,467 B (75.5%), **+3,860 B** |
-| c3-super-mini-sh1106 | 43,500 B (13.3%) — unchanged | 1,483,323 B (75.4%) |
-| c3-ssd1306 (control) | 43,500 B (13.3%) — unchanged | 1,483,115 B (75.4%) |
+| c3-super-mini-sh1106-passive-buzzer | 43,508 B (13.3%) | 1,483,961 B (75.5%), **+4,354 B** vs checkpoint |
+| c3-super-mini-sh1106 | 43,508 B (13.3%) | 1,483,609 B (75.5%) |
+| c3-ssd1306 (control) | 43,508 B (13.3%) | 1,483,817 B (75.5%) |
 
-Static RAM is unchanged (the `GyroInput` object is heap-allocated at
-boot; ~+100 B heap). No new libraries were added — the driver is
-register-level over the existing `Wire`.
+Static RAM +8 B vs the checkpoint (the wake-tracking state in
+main.cpp); the `GyroInput` object (including the sampling gate) stays
+heap-allocated at boot (~+100 B heap). No new libraries were added —
+the driver is register-level over the existing `Wire`.
 
 ## 5. Testing status (read before flashing)
 
 **Done (host-verified):**
-- 18,060,437 host assertions pass, 0 failures, including the new
+- 18,060,707 host assertions pass, 0 failures, including the
   `tests/host/test_gyro.cpp` suite: calibration mean/variance gate,
   angle math, X-Z plane option, debounce, hysteresis, rate limit,
   motion gate, bias subtraction, orientation/invert mapping, flipped-
-  device suppression, EMA noise rejection.
-- `tests/host/test_shell_nav.cpp` gyro integration block: gyro events
-  open the menu only when `ready()`; a failed sensor leaves every
-  touch path byte-identical.
+  device suppression, EMA noise rejection — plus the 0.7.0 review
+  suites: data-ready protocol simulations (fast loop = every frame
+  accepted exactly once; slow loop = at most one frame per poll,
+  duplicates structurally impossible), debounce advancing only on
+  distinct fresh samples, 50-unique-frame calibration over the
+  protocol, mid-calibration sensor death → deadline timeout, bus-
+  error auto-disable strikes, stall watchdog, and the wake narrative
+  (one wake gesture = one event, held tilt stays latched, neutral
+  re-arm, fresh gesture fires).
+- `tests/host/test_shell_nav.cpp` gyro integration block + wake
+  policy: gyro events open the menu only when `ready()`; the wake-poll
+  event and the cooldown window are swallowed; after the cooldown
+  HOME-to-MENU and MENU UP/DOWN pass unchanged; touch wake/navigation
+  paths are byte-identical; a failed sensor leaves every touch path
+  untouched.
 - `tests/host/test_profiles.cpp`: gyro profile wiring assertions.
 - Firmware compiles for the owner targets + control target (table
   above); CI builds all 10 targets on push.
