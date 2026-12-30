@@ -39,6 +39,16 @@
 //                       own LONG_HOLD, e.g. game inputs / hub exit)
 //   PRESS everywhere = instant contact event (wake-from-sleep, game
 //                       false starts)
+//   GYRO UP/DOWN (0.7.0) = list navigation for the ACTIVE screen:
+//                       root menu rows while the menu is open; inside
+//                       an app, the app's OWN selectable list (games
+//                       hub select screen, settings list, timer preset
+//                       screen) when App::acceptsGyroNav() reports it
+//                       active — delivered through the same app
+//                       update() path as touch. Games (in-game) and
+//                       non-list apps never receive gyro events, and
+//                       a tilt can never leak into root-menu
+//                       navigation while an app is active.
 //
 // One gesture, one action (0.3.1): every screen transition arms the
 // GestureGate, which swallows the remainder of the entering press
@@ -205,8 +215,15 @@ void handleInput(uint32_t now, hal::InputEvent ev, hal::InputEvent gyroEv) {
       // for the home face. Silent — navigation, not an event.
       enterHome(now);
     } else if (shell.gyro->ready()) {
-      if (gyroEv == hal::InputEvent::UP) shell.menu.prev();
-      else if (gyroEv == hal::InputEvent::DOWN) shell.menu.next();
+      // Root-menu tilt row navigation (0.7.0 behavior — same UP/DOWN
+      // mapping, now the pure host-tested decideMenuGyroAction):
+      // silent list navigation, no touch action this poll wins first.
+      const os::NavAction gyroAction = os::decideMenuGyroAction(gyroEv);
+      if (gyroAction == os::NavAction::MENU_PREV) {
+        shell.menu.prev();
+      } else if (gyroAction == os::NavAction::MENU_NEXT) {
+        shell.menu.next();
+      }
     }
     return;
   }
@@ -224,6 +241,21 @@ void handleInput(uint32_t now, hal::InputEvent ev, hal::InputEvent gyroEv) {
       os::NavAction::APP_TO_MENU) {
     shell.screen = Screen::MENU;
     return;
+  }
+  // 0.7.0 gyro list navigation: route the tilt into the ACTIVE app's
+  // own selectable list (games hub select screen, settings list,
+  // timer preset screen) through the SAME update() path touch events
+  // take — apps keep one event stream, so there is no per-app gyro
+  // code. decideAppGyroAction delivers ONLY when the app reports an
+  // active list (App::acceptsGyroNav): in-game screens and non-list
+  // apps never see gyro events, and a tilt can never leak into the
+  // root menu while an app is active. The wake policy upstream
+  // (gateGyroForNav) has already spent the wake gesture, and the tilt
+  // engine's hysteresis + rate limit yield exactly one event per
+  // completed tilt — one gesture moves the list exactly one row.
+  if (os::decideAppGyroAction(gyroEv, app->acceptsGyroNav()) ==
+      os::NavAction::APP_GYRO_EVENT) {
+    app->update(now, gyroEv);
   }
   app->update(now, ev);
   if (app->exitRequested()) {
