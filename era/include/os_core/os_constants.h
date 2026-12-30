@@ -91,7 +91,14 @@ namespace os {
 //         an app list is active. Wake policy: the tilt that wakes
 //         the device from soft sleep is consumed by the power
 //         manager ALONE and never also navigates (500 ms nav
-//         cooldown + the engine's fresh-neutral re-arm). An absent,
+//         cooldown + the engine's fresh-neutral re-arm). Boot
+//         policy (startup navigation fix): the same gate covers
+//         POWER-ON — the initialization tilt fired while the robot
+//         is still being handled/settled after the face appears
+//         (GYRO_BOOT_COOLDOWN_MS = 1000 ms) never opens the menu
+//         by itself, so Era always boots into the Dasai Mochi face
+//         and stays there until the deliberate long press or a
+//         deliberate post-window tilt. An absent,
 //         mis-wired, or failing sensor never blocks boot — the OS
 //         continues touch-only. The gyro is enabled in the two
 //         Super Mini hardware profiles and disabled everywhere else
@@ -158,5 +165,34 @@ constexpr uint32_t TOUCH_LONG_MS = 350;
 // woke the device is fully spent before normal tilt navigation
 // resumes. 500 ms > the 250 ms engine rate limit on purpose.
 constexpr uint32_t GYRO_WAKE_COOLDOWN_MS = 500;
+
+// 0.7.0 gyro boot policy (startup navigation fix): the same policy
+// class as the wake cooldown, applied to POWER-ON. The boot-time
+// orientation is whatever the robot happens to be at while it is
+// plugged in (lying on its side, leaning, held in hand); the driver's
+// calibration measures ONLY gyro bias — never orientation — so the
+// tilt engine starts ARMED and seeds its filter from that boot-time
+// tilt. Without a gate, a device tilted-but-calm at power-on fires
+// UP/DOWN within ~30 ms of the face appearing and the HOME rule "any
+// gyro event opens the menu" opens the Function/Menu BY ITSELF right
+// after boot (owner report: Era powers on into the menu instead of
+// the Dasai Mochi face). During this window after the face appears,
+// gyro events are consumed by startup alone: the initialization tilt
+// and the power-on hand-off (the robot is still being moved/released
+// for a moment after the face shows) can never navigate. The window
+// is 1000 ms — twice the wake cooldown, because at wake the device
+// already lies still where it fell asleep, while at power-on it is
+// still being handled; 1 s remains far below any deliberate
+// post-boot navigation timing. Touch is NEVER gated here: the touch
+// decoder starts sampling only when the main loop polls (all boot
+// screen dwell and gyro calibration are long over), and the deliberate
+// 600 ms long-press contract is untouched. While the window swallows
+// the navigation copy of a tilt, the engine itself still latches
+// (fire once per completed tilt), so no event is queued for replay;
+// deliberate HOME tilt navigation resumes unchanged right after —
+// the engine must first see neutral (|angle| < 12°) anyway, so a
+// device left lying tilted stays silent until it is deliberately
+// straightened and re-tilted.
+constexpr uint32_t GYRO_BOOT_COOLDOWN_MS = 1000;
 
 }  // namespace os

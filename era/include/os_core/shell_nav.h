@@ -101,14 +101,34 @@ NavAction decideMenuGyroAction(hal::InputEvent gyroEv);
 //   - the wake poll's own event is swallowed (one gesture = one wake),
 //   - events inside the post-wake cooldown (GYRO_WAKE_COOLDOWN_MS)
 //     are swallowed (safe re-arm window after waking),
+//   - events inside the BOOT window (GYRO_BOOT_COOLDOWN_MS after the
+//     face appears) are swallowed — the startup navigation fix: the
+//     tilt engine starts ARMED and seeds its filter from whatever
+//     orientation the robot happens to be at while it is plugged in,
+//     so a tilted-but-calm device fires UP/DOWN within ~30 ms of the
+//     face appearing and the HOME rule "any gyro event opens the
+//     menu" would open the Function/Menu BY ITSELF right after boot.
+//     Boot is treated exactly like a wake for the gyro channel: the
+//     initialization tilt and the power-on hand-off belong to startup
+//     alone. The engine still latches behind the gate (one event per
+//     completed tilt), so nothing is queued for replay, and a device
+//     left lying tilted stays silent until it is deliberately
+//     straightened (|angle| < 12°) and re-tilted. Touch is never
+//     gated — the touch decoder only starts sampling when the main
+//     loop polls, and the deliberate 600 ms long-press contract is
+//     untouched.
 //   - everything else passes through unchanged, so normal
 //     HOME-to-MENU opening and MENU UP/DOWN stepping behave exactly
 //     as before. Touch events never pass through this function — the
 //     wake touch path (PRESS reaction etc.) is untouched.
 // `wakeAgeMs`: milliseconds since the most recent wake; pass
 // UINT32_MAX when the device has not woken from sleep since boot.
+// `bootAgeMs`: milliseconds since the boot sequence completed
+// (`shell.bootDoneAt`); pass UINT32_MAX when unknown (the default —
+// existing callers keep the pre-boot-gate behavior exactly).
 hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
-                               uint32_t wakeAgeMs);
+                               uint32_t wakeAgeMs,
+                               uint32_t bootAgeMs = UINT32_MAX);
 
 // APP screen (release-classified language, unchanged since 0.6.2):
 // LONG_HOLD = back to the menu unless the app consumes the whole

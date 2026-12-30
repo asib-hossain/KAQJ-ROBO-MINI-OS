@@ -97,7 +97,7 @@ NavAction decideAppGyroAction(hal::InputEvent gyroEv,
 }
 
 hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
-                               uint32_t wakeAgeMs) {
+                               uint32_t wakeAgeMs, uint32_t bootAgeMs) {
   if (gyroEv == hal::InputEvent::NONE) return hal::InputEvent::NONE;
   // 1. The wake gesture is spent: the power manager consumed it to
   //    wake the device, so the navigation layer must never see it
@@ -112,8 +112,21 @@ hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
   if (wakeAgeMs != UINT32_MAX && wakeAgeMs < os::GYRO_WAKE_COOLDOWN_MS) {
     return hal::InputEvent::NONE;
   }
-  // 3. Outside wake handling the gate is transparent: HOME open-menu
-  //    and MENU UP/DOWN receive the event unchanged.
+  // 3. Boot cooldown (startup navigation fix): the same policy class
+  //    applied to POWER-ON. The engine arms during boot with whatever
+  //    orientation the robot happens to be plugged in at, so a
+  //    tilted-but-calm device fires UP/DOWN within ~30 ms of the face
+  //    appearing and decideHomeAction would open the menu BY ITSELF.
+  //    Inside this window after boot the gyro event belongs to
+  //    startup alone (the initialization tilt + the power-on
+  //    hand-off); the engine still latches behind the gate, so no
+  //    event is queued for replay, and deliberate tilt navigation
+  //    resumes unchanged right after the window.
+  if (bootAgeMs != UINT32_MAX && bootAgeMs < os::GYRO_BOOT_COOLDOWN_MS) {
+    return hal::InputEvent::NONE;
+  }
+  // 4. Outside wake and boot handling the gate is transparent: HOME
+  //    open-menu and MENU UP/DOWN receive the event unchanged.
   return gyroEv;
 }
 
