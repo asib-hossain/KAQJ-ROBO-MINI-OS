@@ -1,8 +1,9 @@
 // ============================================================
 // timer_model.h — offline countdown timer model (pure, host-testable)
 //
-// Touch-only control mapping (implemented by TimerApp):
-//   SET     — TAP cycles the duration preset, MEDIUM_HOLD starts
+// Touch + gyro control mapping (implemented by TimerApp):
+//   SET     — TAP or gyro DOWN cycles the duration preset forward,
+//             gyro UP = previous preset, MEDIUM_HOLD starts
 //   RUNNING — TAP pauses, MEDIUM_HOLD resets to SET
 //   PAUSED  — TAP resumes, MEDIUM_HOLD resets to SET
 //   DONE    — TAP acknowledges (stops the alert, back to SET)
@@ -23,12 +24,13 @@ class TimerModel {
   static constexpr uint8_t PRESET_COUNT =
       sizeof(PRESETS_S) / sizeof(PRESETS_S[0]);
 
-  void reset(uint32_t now);       // SET phase, first preset
-  void nextPreset(uint32_t now);  // SET: cycle the duration preset
-  void start(uint32_t now);       // SET -> RUNNING
-  void pause(uint32_t now);       // RUNNING -> PAUSED
-  void resume(uint32_t now);      // PAUSED -> RUNNING
-  void resetToSet();              // RUNNING/PAUSED -> SET; DONE ack -> SET
+  void reset(uint32_t now);        // SET phase, first preset
+  void nextPreset(uint32_t now);   // SET: cycle the duration preset
+  void prevPreset(uint32_t now);   // SET: previous preset (gyro UP; wraps)
+  void start(uint32_t now);        // SET -> RUNNING
+  void pause(uint32_t now);        // RUNNING -> PAUSED
+  void resume(uint32_t now);       // PAUSED -> RUNNING
+  void resetToSet();               // RUNNING/PAUSED -> SET; DONE ack -> SET
 
   // Advance the countdown (call every loop; non-blocking). When the
   // remaining time reaches zero the phase becomes DONE and the edge

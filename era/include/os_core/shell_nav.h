@@ -60,11 +60,15 @@ enum class NavAction : uint8_t {
                      // PRESS was consumed (executor dedups via the
                      // per-contact gate)
   OPEN_MENU,         // home -> main menu
-  MENU_NEXT,         // menu: advance one row (wraps)
+  MENU_NEXT,         // menu: advance one row (wraps) — also the gyro
+                     // DOWN row step via decideMenuGyroAction()
+  MENU_PREV,         // menu: gyro UP = previous row (wraps)
   MENU_SELECT,       // menu: open the highlighted app
   MENU_BACK_FACE,    // menu: universal back -> home face
   APP_TO_MENU,       // app: universal back -> menu
   APP_EVENT,         // app: keep the event inside the app
+  APP_GYRO_EVENT,    // app: deliver the gyro tilt to the active app's
+                     // own list (0.7.0 gyro list navigation)
 };
 
 // HOME screen (classic contract, unchanged since 0.6.3): PRESS/TAP =
@@ -79,6 +83,13 @@ NavAction decideHomeAction(hal::InputEvent ev, bool gyroReady,
 // fix). `lastGestureMs` is TouchDecoder::lastGestureMs() for the
 // gesture that produced `ev` (the classified contact duration).
 NavAction decideMenuAction(hal::InputEvent ev, uint32_t lastGestureMs);
+
+// MENU screen gyro row navigation (0.7.0 behavior — previously an
+// inline executor branch, now the same pure-decision pattern as the
+// touch language so the root-menu tilt path is host-tested):
+// UP = previous row (MENU_PREV), DOWN = next row (MENU_NEXT); every
+// other event (touch releases, PRESS, NONE) is not a menu gyro action.
+NavAction decideMenuGyroAction(hal::InputEvent gyroEv);
 
 // 0.7.0 gyro wake policy: a gyro event that wakes the device from
 // soft sleep belongs to the power manager ALONE. The shell loop polls
@@ -104,6 +115,23 @@ hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
 // gesture language (games hub); every other event stays inside the
 // app (the executor also honors the app's exitRequested()).
 NavAction decideAppAction(hal::InputEvent ev, bool appConsumesAllGestures);
+
+// APP screen gyro routing (0.7.0 gyro list navigation): a tilt goes
+// to the ACTIVE APP's own selectable list — never to the root menu.
+// `appAcceptsGyroNav` is App::acceptsGyroNav() (the app reports whether
+// its list screen is active; games and non-list apps answer false).
+//   UP/DOWN + app-accepts -> APP_GYRO_EVENT (the executor delivers the
+//     tilt through the app's normal update() path: one event, one row)
+//   everything else -> NONE: the tilt is consumed and dropped. In-game
+//     screens and non-list apps never see gyro events, and a tilt can
+//     never leak into root-menu navigation while an app is active.
+// Upstream the wake policy (gateGyroForNav) has already spent the wake
+// gesture and the post-wake cooldown; the engine's hysteresis (fire at
+// 22 deg, re-arm only below 12 deg) plus its rate limit guarantee one
+// event per completed tilt, so one delivered APP_GYRO_EVENT moves the
+// list by exactly one row.
+NavAction decideAppGyroAction(hal::InputEvent gyroEv,
+                              bool appAcceptsGyroNav);
 
 // Menu row -> app-registry slot (the launch mapping, host-testable
 // so no menu row can ever silently route to a wrong/removed slot).

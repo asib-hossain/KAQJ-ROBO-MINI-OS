@@ -7,7 +7,10 @@
 //   2 Tap Challenge   3 Memory Sequence
 //
 // Gesture language inside the hub (pattern mode, APP screen):
-//   SELECT screen: TAP = next game, MEDIUM_HOLD = open selected,
+//   SELECT screen: TAP = next game, gyro UP/DOWN = previous/next game
+//                  (0.7.0 gyro list navigation — the hub select list
+//                  is gyro-navigable; in-game screens NEVER receive
+//                  gyro events), MEDIUM_HOLD = open selected,
 //                  LONG_HOLD = back to the menu (exit)
 //   In-game:       game inputs are TAP / MEDIUM_HOLD / LONG_HOLD /
 //                  PRESS (game-specific); LONG_HOLD = back to SELECT
@@ -59,6 +62,12 @@ class GamesHubApp : public App {
   // The hub consumes the full gesture language (no shell pre-emption).
   bool consumesAllGestures() const override { return true; }
   bool exitRequested() const override { return exitRequested_; }
+
+  // 0.7.0 gyro list navigation: ONLY the SELECT screen is a
+  // selectable list. In-game screens report false, so the shell never
+  // delivers a tilt while a game is running (game inputs stay
+  // touch-only) and a tilt can never leak anywhere else.
+  bool acceptsGyroNav() const override { return screen_ == Screen::SELECT; }
 
   // Wired by the shell after the audio HAL is created (may be nullptr).
   void bindAudio(hal::AudioOutput* audio) { audio_ = audio; }

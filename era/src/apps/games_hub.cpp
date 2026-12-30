@@ -96,6 +96,14 @@ void GamesHubApp::update(uint32_t now, hal::InputEvent ev) {
       if (ev == hal::InputEvent::TAP) {
         // Navigation only: selection moves, NO sound (silent nav).
         selIdx_ = (uint8_t)((selIdx_ + 1) % GAME_COUNT);
+      } else if (ev == hal::InputEvent::DOWN) {
+        // 0.7.0 gyro list navigation: tilt down = next game (same
+        // step as TAP, silent).
+        selIdx_ = (uint8_t)((selIdx_ + 1) % GAME_COUNT);
+      } else if (ev == hal::InputEvent::UP) {
+        // Tilt up = previous game (wraps; silent).
+        selIdx_ =
+            (uint8_t)((selIdx_ + GAME_COUNT - 1) % GAME_COUNT);
       } else if (ev == hal::InputEvent::MEDIUM_HOLD) {
         // The ONLY way a game launches: explicit selection of the
         // highlighted entry. Entering the hub can never land here —

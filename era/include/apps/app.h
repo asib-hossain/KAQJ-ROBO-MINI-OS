@@ -30,6 +30,15 @@ class App {
   // NOT pre-empt LONG_HOLD as "back". Default: shell handles it.
   virtual bool consumesAllGestures() const { return false; }
 
+  // 0.7.0 GYRO LIST NAVIGATION: apps with a selectable list accept
+  // gyro UP/DOWN while that list is the active screen. The shell asks
+  // this flag and routes the tilt through the SAME update() path as
+  // touch events (one event stream per app — no duplicated gyro code
+  // anywhere). Default: false — games and non-list apps never receive
+  // gyro events, so their gesture language stays touch-only and a
+  // tilt can never leak into game inputs or root-menu navigation.
+  virtual bool acceptsGyroNav() const { return false; }
+
   // Set (transiently) by an app that wants the shell to return to the
   // menu (e.g. the games hub on LONG_HOLD from its select screen).
   // The shell checks after every update() call.

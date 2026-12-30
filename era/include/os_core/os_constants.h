@@ -82,8 +82,13 @@ namespace os {
 //         motion gate, 22 deg trigger / 12 deg release hysteresis,
 //         3-consecutive-sample debounce, 250 ms rate limit,
 //         UP/DOWN menu mapping. Gesture language mirrors touch:
-//         HOME tilt opens the menu, MENU tilt = prev/next row; apps
-//         are never gyro-routed. Wake policy: the tilt that wakes
+//         HOME tilt opens the menu, MENU tilt = prev/next row, and
+//         the tilt ALSO navigates the ACTIVE APP's own selectable
+//         list (games hub select screen, settings list, timer preset
+//         screen) through the shared App::acceptsGyroNav() routing —
+//         games in-game and non-list apps never receive gyro events,
+//         and a tilt can never leak into root-menu navigation while
+//         an app list is active. Wake policy: the tilt that wakes
 //         the device from soft sleep is consumed by the power
 //         manager ALONE and never also navigates (500 ms nav
 //         cooldown + the engine's fresh-neutral re-arm). An absent,

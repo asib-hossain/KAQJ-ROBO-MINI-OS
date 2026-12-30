@@ -29,6 +29,13 @@ class TimerApp : public App {
   // Wired by the shell after the audio HAL is created (may be nullptr).
   void bindAudio(hal::AudioOutput* audio) { audio_ = audio; }
 
+  // 0.7.0 gyro list navigation: ONLY the SET phase is a selectable
+  // list (the duration presets). RUNNING/PAUSED/DONE report false, so
+  // a tilt can never disturb an active countdown or the alert.
+  bool acceptsGyroNav() const override {
+    return model_.phase() == TimerPhase::SET;
+  }
+
   // Test / introspection accessors.
   const TimerModel& model() const { return model_; }
   bool alertActive() const { return tune_.active(); }
