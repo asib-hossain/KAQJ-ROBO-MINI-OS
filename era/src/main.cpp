@@ -72,6 +72,15 @@ namespace {
 // Dasai Mochi mood engine (one random reaction per physical contact).
 os::GestureGate gate;             // one gesture, one navigation action
 
+// 0.7.0 gyro wake policy: the tilt gesture that wakes the device is
+// consumed by the power manager ALONE. These track the most recent
+// wake so handleInput receives gyro events only after the wake
+// gesture is spent and the GYRO_WAKE_COOLDOWN_MS re-arm window has
+// passed (pure decision: os::gateGyroForNav, host-tested). Touch
+// events are never gated here — the wake touch path is untouched.
+uint32_t gyroWakeAtMs = 0;
+bool gyroHasWake = false;
+
 // ---------------- audio feedback (non-blocking) ----------------
 // Short beeps ride startTone() + tick(); never block the loop and go
 // silent automatically when the tone window ends. Missing audio is a
@@ -366,6 +375,8 @@ void loop() {
   const bool woke = shell.power->tick(now, ev, gyroEv);
   if (woke) {
     enterHome(now);
+    gyroWakeAtMs = now;  // starts the gyro nav cooldown (0.7.0 wake policy)
+    gyroHasWake = true;
     // Wake feedback (buzzer behavior preserved): sudden touch = short
     // startled chirp; serial / other wake = gentle chirp. 0.6.3: the
     // face itself is the Dasai Mochi animation — there is no Era-face
@@ -407,7 +418,12 @@ void loop() {
     }
   }
 
-  handleInput(now, ev, gyroEv);
+  // 0.7.0 wake policy: the gyro event that woke the device (and any
+  // tilt event inside the short post-wake cooldown) is consumed by
+  // the power manager alone and never reaches navigation; the touch
+  // event passes unchanged. See os::gateGyroForNav (host-tested).
+  const uint32_t gyroWakeAge = gyroHasWake ? now - gyroWakeAtMs : UINT32_MAX;
+  handleInput(now, ev, os::gateGyroForNav(gyroEv, woke, gyroWakeAge));
 
   // ---- 0.3.1 one gesture, one action ----
   // A screen transition that happens MID-PRESS (classic HOLD into an
