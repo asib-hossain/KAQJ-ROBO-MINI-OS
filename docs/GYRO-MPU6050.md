@@ -104,22 +104,48 @@ flips the mapping if a mount needs it. Tunables live in `GyroTune`
 
 - HOME face: any validated gyro event opens the menu
   (`decideHomeAction`, `shell_nav.cpp`).
-- MENU: UP = previous row, DOWN = next row (`main.cpp`), TAP still
-  steps, holds still select/back.
-- APP: gyro events are not routed to apps; app gesture language is
-  untouched.
+- MENU: UP = previous row, DOWN = next row (pure decision
+  `decideMenuGyroAction`, `shell_nav.cpp`), TAP still steps, holds
+  still select/back.
+- APP — the ACTIVE app's own selectable list (0.7.0 list
+  navigation): the shell asks the app's `acceptsGyroNav()` capability
+  (`apps/app.h`) and routes the tilt through the app's normal
+  `update()` path — one event stream per app, no per-app gyro code:
+  - Games Hub SELECT screen: UP = previous game, DOWN = next game
+    (silent, same one-row step as TAP). In-game screens report
+    `acceptsGyroNav() == false`, so a tilt can never disturb a
+    running game.
+  - Settings: UP = previous item, DOWN = next item (selection ONLY —
+    a tilt never adjusts a value; MEDIUM_HOLD still adjusts; a tilt
+    while the About page is open closes it and moves the selection,
+    the app's existing UP/DOWN semantics).
+  - Timer SET screen: UP = previous preset, DOWN = next preset
+    (`TimerModel::prevPreset`). RUNNING/PAUSED/DONE report false — a
+    tilt can never disturb an active countdown or the alert.
+  - Clock, Sound Test, Website and every other app: default false —
+    they never receive gyro events.
+  - While an app is active the root menu is never gyro-navigated
+    (pure decision: `os::decideAppGyroAction`, host-tested); a tilt
+    also cannot exit an app — LONG_HOLD still exits, exactly as
+    before.
 - Power manager: a gyro event wakes from soft sleep exactly like a
   touch event (only validated events reach it).
 - **Wake policy (0.7.0 review fix)**: the tilt gesture that wakes the
   device is consumed by the power manager ALONE — the same event never
-  reaches navigation, so waking cannot immediately open the menu.
-  After a wake, gyro events are ignored by navigation for
+  reaches navigation (root menu OR app list), so waking cannot
+  immediately open the menu or move a list. After a wake, gyro events
+  are ignored by navigation for
   `GYRO_WAKE_COOLDOWN_MS` (500 ms, `os_constants.h`; touch is
   unaffected), and the tilt engine's hysteresis independently requires
   the device to return to neutral (|angle| < 12°) before it can fire
-  again. Normal HOME-to-MENU opening and MENU UP/DOWN stepping resume
-  unchanged right after (pure decision: `os::gateGyroForNav`,
-  host-tested).
+  again. Normal HOME-to-MENU opening, MENU UP/DOWN stepping and app
+  list navigation resume unchanged right after (pure decision:
+  `os::gateGyroForNav`, host-tested).
+- One tilt = one row: the engine's hysteresis (fire at 22°, re-arm
+  only below 12°), 3-sample debounce and 250 ms rate limit yield
+  exactly one event per completed tilt gesture, and the shell delivers
+  at most one gyro event per poll — a gesture can never skip several
+  list entries.
 - I2C robustness: 5 consecutive failed bus transactions auto-disable
   the sensor (`ready()==false`) until the next boot — hot-unplug safe;
   a hung sensor is caught by the data-ready stall watchdog.
@@ -157,7 +183,7 @@ the driver is register-level over the existing `Wire`.
 ## 5. Testing status (read before flashing)
 
 **Done (host-verified):**
-- 18,060,707 host assertions pass, 0 failures, including the
+- 18,060,840 host assertions pass, 0 failures, including the
   `tests/host/test_gyro.cpp` suite: calibration mean/variance gate,
   angle math, X-Z plane option, debounce, hysteresis, rate limit,
   motion gate, bias subtraction, orientation/invert mapping, flipped-
@@ -170,6 +196,18 @@ the driver is register-level over the existing `Wire`.
   error auto-disable strikes, stall watchdog, and the wake narrative
   (one wake gesture = one event, held tilt stays latched, neutral
   re-arm, fresh gesture fires).
+- `tests/host/test_gyro_nav.cpp` — the list-navigation routing suite
+  (133 assertions): root-menu UP/DOWN steps and wrap; Games Hub
+  select-list UP/DOWN (select screen only, in-game never, tilt never
+  launches); Settings list UP/DOWN (selection only, never adjusts,
+  About-page semantics); Timer SET presets UP/DOWN (RUNNING/PAUSED/
+  DONE reject tilts); touch-regression pins (menu/hub/settings/timer
+  TAP & hold paths unchanged); no-duplicate events (engine: one
+  sustained tilt = exactly one event, rate-limit trim window,
+  neutral re-arm; routing: one event = one row); wake-policy
+  integration (wake + cooldown tilts reach neither the root menu nor
+  any app list); no root-menu navigation while an app list is active
+  and vice versa; non-list apps never accept gyro nav.
 - `tests/host/test_shell_nav.cpp` gyro integration block + wake
   policy: gyro events open the menu only when `ready()`; the wake-poll
   event and the cooldown window are swallowed; after the cooldown
