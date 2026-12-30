@@ -121,6 +121,38 @@ void run_profile_tests() {
   CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.audioMaxDutyPercent ==
         50);
 
+  // ---- 0.7.0 gyro configuration ----
+  // The owner-facing Super Mini SH1106 boards enable the optional
+  // MPU6050 (GY-521) on the shared I2C bus at 0x68.
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106.gyroPresent == true);
+  CHECK(strcmp(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106.gyroDriver,
+               "mpu6050") == 0);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106.gyroI2cAddr == 0x68);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.gyroPresent ==
+        true);
+  CHECK(strcmp(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER
+                   .gyroDriver,
+               "mpu6050") == 0);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER.gyroI2cAddr ==
+        0x68);
+  // Every other profile ships gyro-disabled (enable = JSON edit + rebuild).
+  CHECK(hw::profiles::PROFILE_C3_SSD1306.gyroPresent == false);
+  CHECK(strcmp(hw::profiles::PROFILE_C3_SSD1306.gyroDriver, "none") == 0);
+  CHECK(hw::profiles::PROFILE_C3_SH1106.gyroPresent == false);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SSD1306.gyroPresent == false);
+  CHECK(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PAM8403.gyroPresent == false);
+  CHECK(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SSD1306.gyroPresent == false);
+  CHECK(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SH1106.gyroPresent == false);
+  CHECK(hw::profiles::PROFILE_S3_SSD1306.gyroPresent == false);
+  CHECK(hw::profiles::PROFILE_S3_SH1106.gyroPresent == false);
+  // Status strings document the shared-bus wiring and pending HW test.
+  CHECK(strstr(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER
+                   .pinStatus,
+               "0x68") != nullptr);
+  CHECK(strstr(hw::profiles::PROFILE_C3_SUPER_MINI_SH1106_PASSIVE_BUZZER
+                   .hwStatus,
+               "GYRO-MPU6050.md") != nullptr);
+
   // ---- Classic ESP32 DevKit V1 / WROOM-32 ----
   CHECK(strcmp(hw::profiles::PROFILE_ESP32_DEVKIT_V1_SSD1306.boardId,
                "esp32-devkit-v1-ssd1306") == 0);

@@ -506,6 +506,52 @@ void test_decoder_gesture_durations() {
   CHECK(d.lastGestureMs() == 2500);  // >= 2000: menu treats as back
 }
 
+// ------------------------------------------------------------
+// 12. 0.7.0 gyro integration: the tilt sensor is a SECOND input
+//     source behind the same shell_nav decisions. On the home face
+//     any gyro event opens the menu (only when the sensor reports
+//     ready); an absent/failed sensor must leave every touch path
+//     untouched. Menu-screen tilt steps (prev/next) are routed in
+//     main.cpp; the FSM side producing UP/DOWN is proven in
+//     test_gyro.cpp.
+// ------------------------------------------------------------
+void test_gyro_nav_integration() {
+  using hal::InputEvent;
+
+  // gyro ready: tilt events open the menu from the home face
+  CHECK(os::decideHomeAction(InputEvent::NONE, true, InputEvent::UP) ==
+        os::NavAction::OPEN_MENU);
+  CHECK(os::decideHomeAction(InputEvent::NONE, true, InputEvent::DOWN) ==
+        os::NavAction::OPEN_MENU);
+
+  // gyro ready but idle: no event, no action
+  CHECK(os::decideHomeAction(InputEvent::NONE, true, InputEvent::NONE) ==
+        os::NavAction::NONE);
+
+  // SENSOR UNAVAILABLE (profile disabled / NACK / auto-disabled):
+  // gyroReady=false must swallow gyro events — touch-only behavior
+  CHECK(os::decideHomeAction(InputEvent::NONE, false, InputEvent::UP) ==
+        os::NavAction::NONE);
+  CHECK(os::decideHomeAction(InputEvent::NONE, false, InputEvent::DOWN) ==
+        os::NavAction::NONE);
+
+  // touch contract unchanged whether or not a gyro is present
+  CHECK(os::decideHomeAction(InputEvent::PRESS, true, InputEvent::NONE) ==
+        os::NavAction::HOME_REACT_PRESS);
+  CHECK(os::decideHomeAction(InputEvent::TAP, true, InputEvent::NONE) ==
+        os::NavAction::HOME_REACT_TAP);
+  CHECK(os::decideHomeAction(InputEvent::HOLD, true, InputEvent::NONE) ==
+        os::NavAction::OPEN_MENU);
+  CHECK(os::decideHomeAction(InputEvent::PRESS, false, InputEvent::NONE) ==
+        os::NavAction::HOME_REACT_PRESS);
+  CHECK(os::decideHomeAction(InputEvent::HOLD, false, InputEvent::NONE) ==
+        os::NavAction::OPEN_MENU);
+
+  // touch wins over gyro when both fire in the same loop pass
+  CHECK(os::decideHomeAction(InputEvent::TAP, true, InputEvent::UP) ==
+        os::NavAction::HOME_REACT_TAP);
+}
+
 }  // namespace
 
 void run_shell_nav_tests() {
@@ -520,4 +566,5 @@ void run_shell_nav_tests() {
   test_app_exit_returns_to_menu();
   test_one_gesture_one_action();
   test_decoder_gesture_durations();
+  test_gyro_nav_integration();
 }

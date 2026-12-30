@@ -28,6 +28,7 @@ tests/host/test_config.cpp
 tests/host/test_profiles.cpp
 tests/host/test_audio.cpp
 tests/host/test_touch.cpp
+tests/host/test_gyro.cpp
 tests/host/test_menu.cpp
 tests/host/test_shell_nav.cpp
 tests/host/test_clock.cpp
@@ -50,6 +51,7 @@ era/src/os_config/device_identity.cpp
 era/src/os_config/hardware_profile.cpp
 era/src/hal/audio_pwm.cpp
 era/src/hal/touch_decoder.cpp
+era/src/hal/gyro_math.cpp
 era/src/hal/tune.cpp
 era/src/os_core/clock_model.cpp
 era/src/os_core/command_parser.cpp

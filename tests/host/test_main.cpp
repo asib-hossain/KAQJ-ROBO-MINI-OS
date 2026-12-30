@@ -23,6 +23,7 @@ void run_config_tests();
 void run_profile_tests();
 void run_audio_tests();
 void run_touch_tests();
+void run_gyro_tests();
 void run_menu_tests();
 void run_shell_nav_tests();
 void run_clock_tests();
@@ -45,6 +46,7 @@ int main() {
   run_profile_tests();
   run_audio_tests();
   run_touch_tests();
+  run_gyro_tests();
   run_menu_tests();
   run_shell_nav_tests();
   run_clock_tests();
