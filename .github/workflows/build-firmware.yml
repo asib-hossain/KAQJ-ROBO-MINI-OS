@@ -19,6 +19,7 @@ on:
           - c3-super-mini-ssd1306
           - c3-super-mini-sh1106
           - c3-super-mini-sh1106-pam8403
+          - c3-super-mini-sh1106-passive-buzzer
           - esp32-devkit-v1-ssd1306
           - esp32-devkit-v1-sh1106
           - s3-ssd1306
@@ -57,9 +58,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
+          cp "era/.pio/build/${{ matrix.target }}/bootloader.bin" dist/bootloader.bin
+          cp "era/.pio/build/${{ matrix.target }}/partitions.bin" dist/partitions.bin
           cp "era/.pio/build/${{ matrix.target }}/firmware.bin" dist/firmware.bin
           cp "era/.pio/build/${{ matrix.target }}/firmware.elf" dist/firmware.elf
-          printf 'Target: %s\\nCommit: %s\\n' "${{ matrix.target }}" "${GITHUB_SHA}" > dist/BUILD-INFO.txt
+          printf 'Target: %s\\nCommit: %s\\nFlash layout: bootloader @ 0x0000, partitions @ 0x8000, firmware @ 0x10000\\n' "${{ matrix.target }}" "${GITHUB_SHA}" > dist/BUILD-INFO.txt
 
       - name: Add Wokwi simulation bundle (C3 + SSD1306 only)
         if: matrix.target == 'c3-ssd1306'
