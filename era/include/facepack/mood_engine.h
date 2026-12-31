@@ -50,9 +50,16 @@
 //                 can keep a reaction on screen or restart it
 //                 indefinitely (animation "completion" is time-based;
 //                 there is no callback that can re-arm it).
-//   Sound       — short one-shot effects fire only when a reaction or
-//                 mood entry is triggered; idle is silent; nothing
-//                 continuous, nothing per animation frame.
+//   Sound       — emotion-state-driven (0.7.0 emotion-sound update):
+//                 a sound exists ONLY for emotions with an assigned
+//                 effect (currently exactly one: the angry face). The
+//                 effect starts when the emotion becomes the displayed
+//                 face, repeats at angrySoundRepeatMs while it stays
+//                 displayed, and is cancelled the tick the displayed
+//                 emotion changes. Touch itself never sounds — a touch
+//                 reaction is silent unless it displays a sounding
+//                 emotion. Idle is silent; nothing continuous, nothing
+//                 per animation frame.
 //
 // All timings live in MoodConfig (single documented table, host-
 // tested, clamped by normalization) — no magic numbers elsewhere.
@@ -159,10 +166,18 @@ struct MoodConfig {
   // One short growl when the angry mood first kicks in (idle stays
   // silent otherwise; reaction sounds always fire).
   bool soundOnAngryEntry = true;
+  // 0.7.0 emotion-sound update: repetition interval of an emotion
+  // sound cycle. While a displayed emotion has an assigned sound
+  // (currently ONLY the angry face), its short growl burst repeats at
+  // this interval until the displayed emotion changes; the floor is
+  // the buzzer-cooldown guard (no excessive repetition), and the
+  // burst itself stays a finite <= MOOD_SOUND_MAX_MS one-shot.
+  uint32_t angrySoundRepeatMs = 1800;
 
   // Returns a repaired copy: min<=max windows swapped where needed,
   // angryAfterMs kept strictly above boredAfterMs, love chance 0..100,
-  // reaction/preview/show windows clamped to sane floors/ceilings.
+  // reaction/preview/show windows clamped to sane floors/ceilings,
+  // and the sound-repeat interval clamped to its cooldown floor.
   static MoodConfig normalized(const MoodConfig& c);
 };
 
@@ -174,14 +189,22 @@ class MoodRng {
 };
 
 // Mood events the shell turns into buzzer effects (non-blocking).
+// 0.7.0: play() starts ONE finite burst of the emotion's assigned
+// effect; cancel() stops the pending schedule (further burst notes /
+// repetitions) the moment the displayed emotion changes. The default
+// cancel() keeps custom hooks compatible (no pending audio to stop).
 class MoodSoundHook {
  public:
   virtual ~MoodSoundHook() {}
   virtual void play(MoodSound s, uint32_t now) = 0;
+  virtual void cancel(uint32_t now) { (void)now; }
 };
 
-// Sound classification per approved expression (never NONE for the
-// reaction pool; the resting "default" face itself is silent).
+// Sound assignment per approved expression (0.7.0 emotion-driven
+// policy): ONLY emotions with an assigned effect sound; every other
+// expression — including the resting face and every touch reaction to
+// it — is completely silent. Currently exactly one emotion has a
+// sound: the angry face (MOOD_EXPR_ANGRY), the repeating low growl.
 MoodSound moodSoundForExpression(uint8_t idx);
 
 // Finite one-shot effect table for a mood sound (count >= 1 for every
@@ -267,10 +290,11 @@ class MoodEngine {
 
  private:
   void startTransient_(MoodTransient kind, uint8_t expr, uint32_t now,
-                       uint32_t durationMs, bool withSound);
+                       uint32_t durationMs);
   void endTransient_(uint32_t now);
   void scheduleNextPeek_(uint32_t now, bool firstBored);
   void recomputePhase_(uint32_t now);
+  void serviceEmotionSound_(uint32_t now);
   uint8_t pickFromPool_(const uint8_t* pool, uint8_t count);
   uint32_t randRange_(uint32_t minMs, uint32_t maxMs);
   uint32_t draw_();
@@ -287,6 +311,11 @@ class MoodEngine {
   uint32_t transUntil_ = 0;      // scheduled end (watchdog: + slack)
   uint32_t lastTouchMs_ = 0;
   uint32_t nextPeekAt_ = 0;
+  // 0.7.0 emotion-sound cycle state (tick() is the single sound
+  // authority — nothing else calls the hook).
+  bool soundActive_ = false;     // a sounding emotion is displayed
+  MoodSound soundKind_ = MoodSound::NONE;
+  uint32_t nextSoundAt_ = 0;     // next repetition (burst start + interval)
   uint32_t fbState_ = 1;         // fallback xorshift state (nonzero)
 };
 

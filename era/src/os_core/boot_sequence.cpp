@@ -46,6 +46,12 @@ EspMoodRng g_espMoodRng;
 // existing non-blocking TuneSequencer + AudioOutput. Nothing here
 // blocks; idle stays silent (duty 0 between/after notes). Missing or
 // failed audio makes play() a no-op (non-fatal by design).
+// 0.7.0 emotion-sound update: cancel() drops the pending burst notes
+// the moment the displayed emotion changes (the engine's sound cycle
+// calls it) — no growl tail can linger into a silent emotion. The
+// note currently sounding still ends at its own <= ms window (duty 0
+// afterwards): one finite note, not a sequence, and never a cut into
+// the single shared AudioOutput while another surface may be using it.
 class MoodTunePlayer : public facepack::MoodSoundHook {
  public:
   void bind(hal::AudioOutput* audio) { audio_ = audio; }
@@ -64,6 +70,14 @@ class MoodTunePlayer : public facepack::MoodSoundHook {
       notes_[i].ms = notes[i].ms;
     }
     seq_.play(notes_, count);  // member array: valid until finished
+  }
+
+  // 0.7.0: the engine cancels pending repetitions the tick the
+  // displayed emotion changes. Stopping the sequencer means no further
+  // burst note is scheduled; the in-flight note finishes alone.
+  void cancel(uint32_t now) override {
+    (void)now;
+    seq_.stop();
   }
 
   // Advance the schedule from the main loop (never blocks).
