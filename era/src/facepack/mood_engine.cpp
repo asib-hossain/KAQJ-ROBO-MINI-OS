@@ -31,61 +31,90 @@ namespace {
 
 constexpr uint32_t MS_PERCENT = 100;
 
-// Sound effect tables (short, finite, one-shot; idle never sounds).
-// hz 0 is a silent pause inside a burst (the TuneSequencer advances
-// through it without driving the pin). `level` (1..100) is the per-
-// note duty-depth intensity — soft whisper vs strong drive — applied
-// per tone without ever touching the global volume setting.
+// Sound effect tables (each a finite one-shot burst = ONE PHRASE of
+// the mood's continuous cycle). hz 0 is a silent pause inside a burst
+// (the TuneSequencer advances through it without driving the pin).
+// `level` (1..100) is the per-note duty-depth intensity — soft whisper
+// vs strong drive — applied per tone without ever touching the global
+// volume setting.
 //
-// 0.7.0 emotion-sound update: every pattern is a cute, LOW-pitched
-// "Ghar Ghar" vocal expression (growl pulses + breaths in the ~70-190
-// Hz band) — NO beeps, no notification tones, no melodies.
+// 0.7.2 (Fix 6) redesign — CONTINUOUS Ghar Ghar, hardware-report
+// driven: Fix 5's higher-frequency short pulses (150–190 Hz) read as
+// "beep-beep" on the passive buzzer and the one-shot cycles made the
+// sounds stop while the face stayed. Every pattern below now lives in
+// the LOW vocal band (~68–134 Hz, the region the hardware-confirmed
+// angry growl proved works on this buzzer), starts and ends at a
+// whisper so the phrase boundary is inaudible, and REPEATS (see
+// moodSoundRepeatMs) with a breath gap while its face stays displayed
+// — a seamless continuous robotic vocal expression, not a beep
+// sequence. Every repeat interval is LONGER than its own burst (the
+// seamless-loop invariant, host-tested) so a repetition can never
+// truncate the previous phrase (the sequencer would restart mid-burst
+// otherwise).
 //
-// ANGRY (hardware-confirmed, preserved EXACTLY): two tiny growls
+// ANGRY (hardware-confirmed, PRESERVED EXACTLY): two tiny growls
 // (117 Hz -> 98 Hz) separated by a pause, repeated at
 // MoodConfig::angrySoundRepeatMs while the angry face is displayed
 // (the repetition lives in the engine's sound cycle, never here; the
 // table stays a finite one-shot burst so nothing can drone).
 const MoodNote TUNE_ANGRY[] = {{117, 90}, {0, 80}, {98, 110}};
 
-// WOW ("stars" face): ONE smooth expressive cycle per entry —
-// soft -> stronger -> strongest -> softer -> silent. The intensity
-// arc is carried by BOTH the duty-depth levels and the frequency
-// rise/fall inside the low growl band; short breath pauses between
-// the stages keep it vocal, never a continuous tone.
+// WOW ("stars" face): soft → stronger → strongest → softer repeating
+// Grrrrrr — one breathing swell per phrase. Begins and ends at a
+// whisper so consecutive phrases flow into each other.
+constexpr uint32_t WOW_REPEAT_MS = 760;  // burst below is 685 ms
 const MoodNote TUNE_WOW[] = {
-    {110, 110, 22},  // very soft start (whisper drive)
-    {0, 50},         // breath
-    {130, 130, 42},  // growing
-    {0, 60},         // breath
-    {150, 150, 78},  // strongest point of the arc
-    {0, 60},         // breath
-    {125, 140, 38},  // softening
-    {90, 120, 16},   // fading whisper, then silence
+    {110, 110, 18},  // very soft start (whisper drive)
+    {0, 40},         // breath
+    {122, 120, 42},  // growing
+    {0, 40},         // breath
+    {134, 130, 75},  // strongest point of the arc
+    {0, 45},         // breath
+    {112, 110, 32},  // softening
+    {86, 90, 14},    // fading whisper — the next phrase rises from here
 };
 
-// HAPPY ("smile" / "laugh"): light, quick, playful pulses — three
-// short bouncy growls with a small rise-and-settle wiggle.
+// HAPPY ("smile" / "laugh"): light, quick, playful pulses — short
+// bouncy growls in the low band (the quick rhythm is the playfulness,
+// NOT the frequency: beeps come from high notes, this stays below
+// 135 Hz).
+constexpr uint32_t HAPPY_REPEAT_MS = 500;  // burst below is 425 ms
 const MoodNote TUNE_HAPPY[] = {
-    {160, 45, 60}, {0, 40}, {175, 40, 70}, {0, 45}, {150, 60, 60},
+    {122, 70, 42}, {0, 35}, {132, 70, 52}, {0, 35},
+    {116, 70, 40}, {0, 45}, {128, 60, 48}, {0, 40},
 };
 
 // LOVE ("love"): soft, slow, gentle pulses — two long, warm, quiet
-// low growls with a generous pause between them.
+// low swells per phrase with generous breaths.
+constexpr uint32_t LOVE_REPEAT_MS = 650;  // burst below is 575 ms
 const MoodNote TUNE_LOVE[] = {
-    {95, 100, 35}, {0, 150}, {85, 130, 30},
+    {88, 150, 28}, {0, 70}, {96, 170, 36}, {0, 65}, {82, 120, 16},
 };
 
-// SURPRISED ("sneeze"): a short expressive burst that starts suddenly
-// (loudest note first) and gradually fades away.
+// SURPRISED ("sneeze"): expressive stronger Grrrrrr — starts suddenly
+// (loudest note first) and gradually fades away to a whisper, ready
+// for the next sudden onset.
+constexpr uint32_t SURPRISED_REPEAT_MS = 620;  // burst below is 545 ms
 const MoodNote TUNE_SURPRISED[] = {
-    {190, 70, 90}, {0, 50}, {150, 70, 55}, {0, 60}, {110, 90, 28},
+    {128, 80, 68}, {0, 45}, {114, 95, 48}, {0, 50},
+    {100, 105, 32}, {0, 55}, {84, 115, 18},
 };
 
 // SLEEPY ("sleepy"): very soft, slow, low-frequency growl — the
-// quietest pattern of the set, drifting even lower as it ends.
+// quietest, slowest pattern of the set, drifting even lower as it
+// fades.
+constexpr uint32_t SLEEPY_REPEAT_MS = 860;  // burst below is 780 ms
 const MoodNote TUNE_SLEEPY[] = {
-    {78, 150, 24}, {0, 130}, {70, 170, 18},
+    {74, 200, 20}, {0, 90}, {68, 240, 14}, {0, 100}, {72, 150, 10},
+};
+
+// DIZZY (Fix 6, gyro rotation gesture): rotating-style Grrrrrr — a
+// woozy up/down frequency wobble (the alternation is the "spinning")
+// that repeats without a hard edge while the dizzy condition lasts.
+constexpr uint32_t DIZZY_REPEAT_MS = 520;  // burst below is 455 ms
+const MoodNote TUNE_DIZZY[] = {
+    {92, 75, 32}, {0, 30}, {112, 75, 44}, {0, 30},
+    {94, 75, 32}, {0, 30}, {76, 85, 22}, {0, 45},
 };
 
 }  // namespace
@@ -126,23 +155,30 @@ MoodConfig MoodConfig::normalized(const MoodConfig& c) {
     out.angryAfterMs = out.boredAfterMs + 1;
   }
   if (out.loveChancePercent > 100) out.loveChancePercent = 100;
-  // Buzzer-cooldown guard for the emotion-sound cycle: the growl can
-  // never repeat faster than this, no matter what a caller configures.
-  if (out.angrySoundRepeatMs < 400) out.angrySoundRepeatMs = 400;
-  if (out.angrySoundRepeatMs > 10000) out.angrySoundRepeatMs = 10000;
+  // Buzzer-cooldown guard for the emotion-sound cycle: no cycle can
+  // repeat faster than this, no matter what a caller configures.
+  if (out.angrySoundRepeatMs < MOOD_SOUND_REPEAT_FLOOR_MS) {
+    out.angrySoundRepeatMs = MOOD_SOUND_REPEAT_FLOOR_MS;
+  }
+  if (out.angrySoundRepeatMs > MOOD_SOUND_REPEAT_CEILING_MS) {
+    out.angrySoundRepeatMs = MOOD_SOUND_REPEAT_CEILING_MS;
+  }
   return out;
 }
 
 // 0.7.1 emotion-driven sound policy: the sound depends ONLY on the
-// displayed emotion. The assigned set (verified against the 25 wire
-// names in dasai_mochi_data.cpp — nothing guessed): smile + laugh ->
-// HAPPY, love -> LOVE, stars -> WOW, angry -> ANGRY, sleepy ->
+// displayed emotion (plus the dizzy STATE override handled inside the
+// engine's sound cycle). The assigned set (verified against the 25
+// wire names in dasai_mochi_data.cpp — nothing guessed): smile + laugh
+// -> HAPPY, love -> LOVE, stars -> WOW, angry -> ANGRY, sleepy ->
 // SLEEPY, sneeze -> SURPRISED. Every other expression — resting face,
 // touch reactions, autonomous peeks, serial previews of those faces —
 // is completely silent. Touch alone can therefore never produce a
 // buzzer sound: a touch that reacts to a silent emotion stays silent,
 // and a touch that lands on a sounding emotion simply starts that
-// emotion's own sound cycle.
+// emotion's own sound cycle. Note the dizzy face ("glitch", 17) stays
+// silent here BY DESIGN: its sound belongs to the dizzy state, not to
+// the expression index.
 MoodSound moodSoundForExpression(uint8_t idx) {
   switch (idx) {
     case MOOD_EXPR_SMILE:    // "smile"
@@ -173,17 +209,20 @@ const MoodNote* moodSoundTune(MoodSound s, uint8_t* count) {
       if (count != nullptr) *count = 8;
       return TUNE_WOW;
     case MoodSound::HAPPY:
-      if (count != nullptr) *count = 5;
+      if (count != nullptr) *count = 8;
       return TUNE_HAPPY;
     case MoodSound::LOVE:
-      if (count != nullptr) *count = 3;
+      if (count != nullptr) *count = 5;
       return TUNE_LOVE;
     case MoodSound::SURPRISED:
-      if (count != nullptr) *count = 5;
+      if (count != nullptr) *count = 7;
       return TUNE_SURPRISED;
     case MoodSound::SLEEPY:
-      if (count != nullptr) *count = 3;
+      if (count != nullptr) *count = 5;
       return TUNE_SLEEPY;
+    case MoodSound::DIZZY:
+      if (count != nullptr) *count = 8;
+      return TUNE_DIZZY;
     case MoodSound::SOFT:
     case MoodSound::BLIP:
     case MoodSound::NONE:
@@ -194,14 +233,48 @@ const MoodNote* moodSoundTune(MoodSound s, uint8_t* count) {
   }
 }
 
-// Repetition policy (0.7.1): ONLY the angry growl repeats while its
-// face stays displayed (the owner-confirmed behavior, preserved);
-// every other mood effect is a single expressive cycle per entry —
-// "one smooth cycle" (wow) and friends — so a long-displayed silent-
-// after-one-cycle mood never drones. The angry interval keeps its
-// buzzer-cooldown floor via MoodConfig::normalized().
+// Repetition policy (0.7.2 Fix 6 — CONTINUOUS Grrr): EVERY assigned
+// mood repeats its own phrase while its face stays displayed, each at
+// its own designed tempo, with a breath gap after the burst (the
+// interval is always longer than the burst — the seamless-loop
+// invariant). ANGRY keeps the owner-confirmed configurable interval;
+// the other moods use the sound-design constants next to their
+// tables. All intervals are clamped to the shared
+// [MOOD_SOUND_REPEAT_FLOOR_MS, MOOD_SOUND_REPEAT_CEILING_MS] band;
+// sounds with no effect table never repeat (0).
 uint32_t moodSoundRepeatMs(MoodSound s, const MoodConfig& cfg) {
-  return (s == MoodSound::ANGRY) ? cfg.angrySoundRepeatMs : 0;
+  uint32_t ms;
+  switch (s) {
+    case MoodSound::ANGRY:
+      ms = cfg.angrySoundRepeatMs;
+      break;
+    case MoodSound::WOW:
+      ms = WOW_REPEAT_MS;
+      break;
+    case MoodSound::HAPPY:
+      ms = HAPPY_REPEAT_MS;
+      break;
+    case MoodSound::LOVE:
+      ms = LOVE_REPEAT_MS;
+      break;
+    case MoodSound::SURPRISED:
+      ms = SURPRISED_REPEAT_MS;
+      break;
+    case MoodSound::SLEEPY:
+      ms = SLEEPY_REPEAT_MS;
+      break;
+    case MoodSound::DIZZY:
+      ms = DIZZY_REPEAT_MS;
+      break;
+    case MoodSound::SOFT:
+    case MoodSound::BLIP:
+    case MoodSound::NONE:
+    default:
+      return 0;  // no effect table -> no repetition
+  }
+  if (ms < MOOD_SOUND_REPEAT_FLOOR_MS) return MOOD_SOUND_REPEAT_FLOOR_MS;
+  if (ms > MOOD_SOUND_REPEAT_CEILING_MS) return MOOD_SOUND_REPEAT_CEILING_MS;
+  return ms;
 }
 
 // ---------------- internals ----------------
@@ -330,6 +403,7 @@ void MoodEngine::begin(uint32_t now, uint8_t restingIndex) {
   soundKind_ = MoodSound::NONE;
   soundRepeatMs_ = 0;
   nextSoundAt_ = 0;
+  dizzyActive_ = false;  // the override never survives a restart
 }
 
 void MoodEngine::setResting(uint8_t idx, uint32_t now) {
@@ -350,6 +424,12 @@ void MoodEngine::preview(uint8_t idx, uint32_t now) {
   lastTouchMs_ = now;
   recomputePhase_(now);
   scheduleNextPeek_(now, false);
+  if (dizzyActive_) {
+    // The dizzy override owns the display: a preview started under it
+    // would be invisible and would pop back after the override ends —
+    // fail safe instead (the activity credit above still counts).
+    return;
+  }
   // One-shot preview: the same transient machinery, watchdog-bounded.
   // 0.7.0: silent at start here — a preview of a SOUNDING emotion (the
   // angry face) gets its growl from the display-state sound cycle on
@@ -363,6 +443,38 @@ void MoodEngine::returnToDefault(uint32_t now) {
   // next currentExpression(); the peek schedule re-arms from now.
   transient_ = MoodTransient::NONE;
   scheduleNextPeek_(now, false);
+}
+
+// ---------------- 0.7.2 (Fix 6) dizzy override ----------------
+
+void MoodEngine::enterDizzy(uint32_t now) {
+  if (dizzyActive_) return;  // idempotent (repeat START events)
+  dizzyActive_ = true;
+  // The dizzy face owns the display from now on. Drop any live
+  // transient cleanly (same cleanup endTransient_ does): a suspended
+  // reaction/peek/preview must never pop back out of nowhere when the
+  // override ends. Nothing else changes — the phase machine, resting
+  // selection and inactivity clock stay untouched, so the
+  // previous/default mood resumes unchanged at exit (the controlled
+  // transition). The sound switch happens in the next tick's
+  // display-state authority: the previous mood's cycle is cancelled
+  // there and the DIZZY cycle starts (never two at once).
+  if (transient_ != MoodTransient::NONE) {
+    transient_ = MoodTransient::NONE;
+    scheduleNextPeek_(now, false);
+  }
+}
+
+void MoodEngine::exitDizzy(uint32_t now) {
+  (void)now;
+  if (!dizzyActive_) return;  // idempotent
+  dizzyActive_ = false;
+  // No transient is started here: currentExpression() falls back to
+  // the persistent state (resting face / angry phase) on the next
+  // call, and the sound cycle restores that mood's own behavior on
+  // the same tick (cancel DIZZY, start the displayed mood's cycle or
+  // stay silent). The transients the override had suppressed cannot
+  // resurrect — they were dropped at entry.
 }
 
 uint32_t MoodEngine::previewRemainMs(uint32_t now) const {
@@ -381,6 +493,16 @@ void MoodEngine::onTouch(uint32_t now) {
   // growl state) and refreshes the autonomous schedule.
   recomputePhase_(now);
   scheduleNextPeek_(now, false);
+
+  if (dizzyActive_) {
+    // 0.7.2 (Fix 6): the dizzy override owns the display and its
+    // sound. The touch still counts as user activity (boredom/anger
+    // recede, the schedules re-arm) but starts NO reaction — one
+    // would be invisible under the override and pop back after it
+    // ends. The dizzy condition itself ends on the motion classifier's
+    // settle authority, never on a touch.
+    return;
+  }
 
   // Exactly ONE expression per touch (owner spec 0.6.1): no chained
   // follow-up beat, no greeting cascade. The 0.6.0 greeting chain
@@ -439,8 +561,12 @@ void MoodEngine::tick(uint32_t now) {
     // the moment its face leaves)
   }
 
-  // Idle: autonomous behavior. Nothing while the robot is angry.
-  if (transient_ == MoodTransient::NONE && phase_ != MoodPhase::ANGRY) {
+  // Idle: autonomous behavior. Nothing while the robot is angry OR
+  // while the dizzy override owns the display (0.7.2 Fix 6: a peek
+  // started under the override would be invisible and pop back after
+  // it ends; autonomy resumes when the override clears).
+  if (transient_ == MoodTransient::NONE && phase_ != MoodPhase::ANGRY &&
+      !dizzyActive_) {
     if ((int32_t)(now - nextPeekAt_) >= 0) {
       const bool bored = (phase_ == MoodPhase::BORED);
       const uint8_t e =
@@ -458,23 +584,28 @@ void MoodEngine::tick(uint32_t now) {
   serviceEmotionSound_(now);
 }
 
-// The single sound authority of the mood engine (0.7.0/0.7.1): the
-// buzzer follows the DISPLAYED emotion, never the event that changed
-// it.
+// The single sound authority of the mood engine (0.7.0/0.7.1,
+// continuous in 0.7.2): the buzzer follows the DISPLAYED emotion (or
+// the dizzy override), never the event that changed it.
 //   - an emotion with an assigned sound starts its cycle on the first
-//     tick it is displayed: one burst now; the ANGRY burst then
-//     repeats exactly angrySoundRepeatMs later while that face stays
-//     displayed (never per frame, never per loop iteration — the
-//     interval guard), and every OTHER mood sound is a single
-//     expressive cycle that is never re-armed while the face stays;
+//     tick it is displayed: one phrase now, then — Fix 6 — the SAME
+//     phrase repeats at the mood's own interval for as long as that
+//     face stays displayed (never per frame, never per loop iteration
+//     — the interval guard; every interval exceeds its burst so a
+//     repetition can never truncate the previous phrase);
 //   - the tick the displayed emotion changes, the previous mood's
 //     pending sound is cancelled immediately (hook cancel; a switch
 //     between two sounding moods cancels the old cycle before the
 //     new one starts — the single-slot sequencer can never stack or
 //     overlap two mood bursts), and a later re-entry starts a FRESH
-//     cycle.
+//     cycle;
+//   - while the dizzy override is active the cycle is the DIZZY sound
+//     regardless of which expression index the override displays; on
+//     exit the displayed mood's own cycle resumes (or silence).
 void MoodEngine::serviceEmotionSound_(uint32_t now) {
-  const MoodSound s = moodSoundForExpression(currentExpression());
+  const MoodSound s = dizzyActive_
+                          ? MoodSound::DIZZY
+                          : moodSoundForExpression(currentExpression());
   if (hook_ != nullptr && s != MoodSound::NONE && cfg_.soundOnAngryEntry) {
     if (!soundActive_ || soundKind_ != s) {
       // Fresh cycle: the emotion just became the displayed face (or
@@ -490,8 +621,8 @@ void MoodEngine::serviceEmotionSound_(uint32_t now) {
     } else if (soundRepeatMs_ != 0 &&
                (int32_t)(now - nextSoundAt_) >= 0) {
       // Controlled repetition while the same emotion stays displayed
-      // (ANGRY only — one-shot moods have soundRepeatMs_ == 0 and
-      // never enter this branch).
+      // (0.7.2 Fix 6: EVERY assigned mood — each at its own interval,
+      // one-shot table-sounds have none and never enter this branch).
       hook_->play(s, now);
       nextSoundAt_ = now + soundRepeatMs_;
     }
@@ -508,6 +639,10 @@ void MoodEngine::serviceEmotionSound_(uint32_t now) {
 }
 
 uint8_t MoodEngine::currentExpression() const {
+  // 0.7.2 (Fix 6): the dizzy override is the display authority while
+  // active (sleep/navigation priorities are enforced upstream by the
+  // shell, which ends the override before the face could render).
+  if (dizzyActive_) return MOOD_EXPR_DIZZY_FACE;
   if (transient_ != MoodTransient::NONE) return transExpr_;
   // Ignored too long: the annoyed face IS the mood (stays until a
   // touch, which immediately reacts happy/love and restores calm).
