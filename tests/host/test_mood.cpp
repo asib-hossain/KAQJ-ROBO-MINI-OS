@@ -534,9 +534,9 @@ void run_mood_tests() {
     CHECK(e.idle());
   }
 
-  // ---- 11. Emotion-driven sound policy (0.7.1): sound follows the ----
-  // ---- displayed emotion, controlled angry repetition, one-shot  ----
-  // ---- mood cycles, silent idle                                   ----
+  // ---- 11. Emotion-driven sound policy (0.7.1, continuous 0.7.2): ----
+  // ---- sound follows the displayed emotion, every assigned mood   ----
+  // ---- repeats at its own controlled interval, silent idle        ----
   {
     MoodEngine e;
     MoodConfig c = fastCfg();
@@ -556,10 +556,10 @@ void run_mood_tests() {
       e.tick(t);
       // Any sound this tick is the DISPLAYED emotion's own assigned
       // effect, never a sound for a silent face, and repetition only
-      // happens on the ANGRY cycle's configured interval — every
-      // other mood effect is one cycle per displayed-entry and can
-      // only sound again after the engine cancelled (the emotion
-      // changed away and back).
+      // happens a full moodSoundRepeatMs interval apart — every mood
+      // (0.7.2 Fix 6) continues its own phrase while its face stays
+      // displayed, and can only sound sooner after the engine
+      // cancelled (the emotion changed away and back).
       while (checked < hook.count_ && checked < 256) {
         const MoodSound shown =
             facepack::moodSoundForExpression(e.currentExpression());
@@ -569,11 +569,9 @@ void run_mood_tests() {
         if (checked > 0) {
           const uint32_t gap = t - lastPlayAt;
           const bool freshCycle = hook.cancels_ > lastCancelCount;
-          if (hook.sounds_[checked] == MoodSound::ANGRY) {
-            CHECK(gap >= 1500 || freshCycle);
-          } else {
-            CHECK(freshCycle);  // one-shot moods never repeat in place
-          }
+          const uint32_t rep = facepack::moodSoundRepeatMs(
+              hook.sounds_[checked], c);
+          CHECK(gap >= rep || freshCycle);  // controlled repetition only
         }
         lastPlayAt = t;
         lastCancelCount = hook.cancels_;
@@ -847,17 +845,22 @@ void run_mood_tests() {
     CHECK(g[0].hz == 117 && g[0].ms == 90 && g[0].level == 100);
     CHECK(g[1].hz == 0 && g[1].ms == 80);
     CHECK(g[2].hz == 98 && g[2].ms == 110 && g[2].level == 100);
-    // Repetition policy: ANGRY repeats at the configured interval;
-    // every other mood sound is a single cycle per displayed-entry.
+    // Repetition policy (0.7.2 Fix 6): EVERY assigned mood repeats
+    // its own phrase while displayed — ANGRY at the configured
+    // interval, the others at their designed intervals (each longer
+    // than its own burst); table-less sounds never repeat.
     MoodConfig rc;
     rc.angrySoundRepeatMs = 1234;
     CHECK(facepack::moodSoundRepeatMs(MoodSound::ANGRY, rc) == 1234);
-    CHECK(facepack::moodSoundRepeatMs(MoodSound::HAPPY, rc) == 0);
-    CHECK(facepack::moodSoundRepeatMs(MoodSound::LOVE, rc) == 0);
-    CHECK(facepack::moodSoundRepeatMs(MoodSound::WOW, rc) == 0);
-    CHECK(facepack::moodSoundRepeatMs(MoodSound::SURPRISED, rc) == 0);
-    CHECK(facepack::moodSoundRepeatMs(MoodSound::SLEEPY, rc) == 0);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::HAPPY, rc) == 500);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::LOVE, rc) == 650);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::WOW, rc) == 760);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::SURPRISED, rc) == 620);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::SLEEPY, rc) == 860);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::DIZZY, rc) == 520);
     CHECK(facepack::moodSoundRepeatMs(MoodSound::NONE, rc) == 0);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::SOFT, rc) == 0);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::BLIP, rc) == 0);
     // WOW: ONE smooth intensity arc — soft -> stronger -> strongest
     // -> softer -> silent; the frequencies rise then fall inside the
     // low band; breath pauses separate the stages.
@@ -874,28 +877,39 @@ void run_mood_tests() {
     uint8_t sn = 0;
     const facepack::MoodNote* sp =
         facepack::moodSoundTune(MoodSound::SURPRISED, &sn);
-    CHECK(sp != nullptr && sn == 5);
+    CHECK(sp != nullptr && sn == 7);
     CHECK(sp[0].level > sp[2].level && sp[2].level > sp[4].level);
+    CHECK(sp[4].level > sp[6].level);
     // SLEEPY: the quietest pattern (very soft), lowest band (<100 Hz).
     uint8_t yn = 0;
     const facepack::MoodNote* yp =
         facepack::moodSoundTune(MoodSound::SLEEPY, &yn);
-    CHECK(yp != nullptr && yn == 3);
+    CHECK(yp != nullptr && yn == 5);
     CHECK(yp[0].level <= 25 && yp[2].level <= 25);
     CHECK(yp[0].hz < 100 && yp[2].hz < 100);
     // HAPPY: quick playful pulses (every sounding window short).
     uint8_t hn = 0;
     const facepack::MoodNote* hp =
         facepack::moodSoundTune(MoodSound::HAPPY, &hn);
-    CHECK(hp != nullptr && hn == 5);
+    CHECK(hp != nullptr && hn == 8);
     CHECK(hp[0].ms <= 70 && hp[2].ms <= 70 && hp[4].ms <= 70);
     // LOVE: slow gentle pulses (long windows, soft levels).
     uint8_t ln = 0;
     const facepack::MoodNote* lp =
         facepack::moodSoundTune(MoodSound::LOVE, &ln);
-    CHECK(lp != nullptr && ln == 3);
+    CHECK(lp != nullptr && ln == 5);
     CHECK(lp[0].ms >= 90 && lp[2].ms >= 90);
     CHECK(lp[0].level <= 40 && lp[2].level <= 40);
+    // DIZZY (0.7.2 Fix 6): the rotating-style wobble — the frequency
+    // alternates up/down around the low band (the "spinning" read).
+    uint8_t dn = 0;
+    const facepack::MoodNote* dz =
+        facepack::moodSoundTune(MoodSound::DIZZY, &dn);
+    CHECK(dz != nullptr && dn == 8);
+    CHECK(dz[0].hz < dz[2].hz);           // up-stroke
+    CHECK(dz[2].hz > dz[4].hz);           // down-stroke
+    CHECK(dz[4].hz > dz[6].hz);           // settling downward
+    CHECK(dz[1].hz == 0 && dz[3].hz == 0 && dz[5].hz == 0);  // gaps
   }
 
   // ---- 16. Expression display names (Faces menu captions) ----
