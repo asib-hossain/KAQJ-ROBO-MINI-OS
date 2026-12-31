@@ -87,6 +87,18 @@
 //                 priority decision lives in os::decideDizzyMoodAction).
 //                 Sleep, navigation away from the home face, a disabled
 //                 pack or a lost gyro sensor end it immediately.
+//   Glances     — (Phase 1A) occasional SUBTLE idle glances: while the
+//                 engine is fully idle (no transient, calm or bored
+//                 phase — never angry, never under the dizzy override)
+//                 a quick look-left / look-right / look-down fires
+//                 every randomized 6–14 s (MOOD_GLANCE_POOL — existing
+//                 verified clips, nothing invented) for 600–900 ms and
+//                 the previous resting mood returns automatically.
+//                 Glances are the subtlest tier of the idle autonomy:
+//                 they never interrupt a touch reaction, a preview,
+//                 an angry mood or the dizzy override, never select
+//                 the currently displayed expression, and never fire
+//                 back-to-back with the same look.
 //
 // All timings live in MoodConfig (single documented table, host-
 // tested, clamped by normalization) — no magic numbers elsewhere.
@@ -134,9 +146,18 @@ enum class MoodTransient : uint8_t {
   NONE = 0,        // idle: resting (or angry) face
   TOUCH_REACT,     // user-triggered reaction (highest priority)
   AUTO_PEEK,       // autonomous/bored peek (lowest priority)
-  SERIAL_PREVIEW   // serial `face`-protocol preview (0.6.3; same
+  SERIAL_PREVIEW,  // serial `face`-protocol preview (0.6.3; same
                    // transient rules as a touch reaction: one-shot,
                    // watchdog-bounded, always returns to Default)
+  GLANCE           // Phase 1A idle glance: a quick subtle look-left /
+                   // look-right / look-down while calm and idle (see
+                   // MOOD_GLANCE_POOL below). Same one-shot,
+                   // watchdog-bounded transient rules as every other
+                   // transient: it NEVER interrupts a touch reaction,
+                   // preview, the angry mood or the dizzy override (it
+                   // can only start when the engine is fully idle),
+                   // never repeats the currently displayed expression,
+                   // and always returns to the previous resting mood.
 };
 enum class MoodSound : uint8_t {
   NONE = 0,
@@ -194,6 +215,18 @@ constexpr uint8_t MOOD_REACTION_POOL_COUNT = 24;
 constexpr uint8_t MOOD_BORED_POOL[3] = {8, 9, 10};
 constexpr uint8_t MOOD_BORED_POOL_COUNT = 3;
 
+// Idle glance pool (Phase 1A): the three "looking around" reads of
+// the approved 25 — indexes verified against DASAI_EXPRESSION_NAMES
+// ("look-left" = 11, "look-right" = 12, "look-down" = 13). Existing
+// verified clips are REUSED; no expression asset is added, modified
+// or removed, and no expression id is invented. All three are silent
+// expressions (moodSoundForExpression returns NONE for 11/12/13), so
+// a glance never produces a sound and — through the existing
+// display-state sound authority — only ever cancels/restores the
+// resting face's own sound cycle exactly like any other transient.
+constexpr uint8_t MOOD_GLANCE_POOL[3] = {11, 12, 13};
+constexpr uint8_t MOOD_GLANCE_POOL_COUNT = 3;
+
 // All timings configurable here (normalized() clamps / repairs).
 struct MoodConfig {
   // Inactivity thresholds (touch resets the inactivity clock).
@@ -222,6 +255,18 @@ struct MoodConfig {
   // Autonomous expression display duration (spec: ~2-4 s).
   uint32_t showMinMs = 2000;
   uint32_t showMaxMs = 4000;
+  // ---- Phase 1A idle glances (subtle, brief, randomized) ----
+  // Glance scheduling window: while the engine is eligible (fully
+  // idle, calm or bored — never angry, never under the dizzy
+  // override) one subtle glance fires every glanceMinMs..glanceMaxMs.
+  // Deliberately more frequent but far shorter than the autonomous
+  // peek window above (the peek stays the "bigger moment").
+  uint32_t glanceMinMs = 6000;
+  uint32_t glanceMaxMs = 14000;
+  // Glance display duration: a quick look, then the previous resting
+  // mood returns automatically (the standard transient expiry).
+  uint32_t glanceShowMinMs = 600;
+  uint32_t glanceShowMaxMs = 900;
   // One short growl when the angry mood first kicks in (idle stays
   // silent otherwise; reaction sounds always fire).
   bool soundOnAngryEntry = true;
@@ -242,7 +287,8 @@ struct MoodConfig {
   // Returns a repaired copy: min<=max windows swapped where needed,
   // angryAfterMs kept strictly above boredAfterMs, love chance 0..100,
   // reaction/preview/show windows clamped to sane floors/ceilings,
-  // and the sound-repeat interval clamped to its cooldown floor.
+  // the Phase 1A glance windows swapped/clamped the same way, and the
+  // sound-repeat interval clamped to its cooldown floor.
   static MoodConfig normalized(const MoodConfig& c);
 };
 
@@ -370,6 +416,9 @@ class MoodEngine {
   bool idle() const { return transient_ == MoodTransient::NONE; }
   uint8_t lastShownExpression() const { return lastShownExpr_; }
   uint32_t nextPeekAt() const { return nextPeekAt_; }
+  // Phase 1A: scheduled time of the next idle glance (0 = armed by
+  // begin/schedule; introspection for host tests and diagnostics).
+  uint32_t nextGlanceAt() const { return nextGlanceAt_; }
   // Milliseconds the serial preview still has left (0 when the active
   // transient is not a serial preview).
   uint32_t previewRemainMs(uint32_t now) const;
@@ -395,6 +444,11 @@ class MoodEngine {
                        uint32_t durationMs);
   void endTransient_(uint32_t now);
   void scheduleNextPeek_(uint32_t now, bool firstBored);
+  // Phase 1A: re-arm the glance schedule (now + randomized glance
+  // window). Called wherever the transient/interaction state resets
+  // (the same sites as scheduleNextPeek_) so a glance can never fire
+  // immediately after a user interaction or another transient ends.
+  void scheduleNextGlance_(uint32_t now);
   void recomputePhase_(uint32_t now);
   void serviceEmotionSound_(uint32_t now);
   uint8_t pickFromPool_(const uint8_t* pool, uint8_t count);
@@ -413,6 +467,9 @@ class MoodEngine {
   uint32_t transUntil_ = 0;      // scheduled end (watchdog: + slack)
   uint32_t lastTouchMs_ = 0;
   uint32_t nextPeekAt_ = 0;
+  // Phase 1A idle-glance schedule (independent of nextPeekAt_; the
+  // two schedulers never stack: only one transient starts per tick).
+  uint32_t nextGlanceAt_ = 0;
   // 0.7.0 emotion-sound cycle state (tick() is the single sound
   // authority — nothing else calls the hook).
   bool soundActive_ = false;     // a sounding emotion is displayed
