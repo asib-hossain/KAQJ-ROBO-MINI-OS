@@ -1,5 +1,5 @@
 // ============================================================
-// test_emotion_sound.cpp — 0.7.1 emotion-based Ghar Ghar sound system
+// test_emotion_sound.cpp — 0.7.1/0.7.2 emotion-based Ghar Ghar sound
 //
 // The required owner scenarios, all pure/host-testable:
 //   1. Touch input itself NEVER produces sound (a touch that reacts
@@ -13,18 +13,25 @@
 //   7. No overlapping sound sequences occur (any mood combination)
 //   8. Touch, gyro, display and application navigation are unaffected
 //   9. Cancellation when changing moods (sounding -> sounding ->
-//      silent); every new mood (wow/happy/love/surprised/sleepy) is
-//      a SINGLE expressive cycle per displayed-entry — never repeated
-//      while its face stays displayed
+//      silent); every new mood (wow/happy/love/surprised/sleepy)
+//      repeats its own phrase at ITS OWN interval while displayed
+//      (0.7.2 Fix 6: continuous Grrr, no per-frame restarts)
 //  10. Silent moods produce no sound (exhaustive preview sweep over
 //      every one of the 18 silent expressions)
+//  11. Continuous-sound invariants (Fix 6): every assigned mood's
+//      repeat interval is longer than its own burst (seamless loop —
+//      a repetition can never truncate the previous phrase) and every
+//      pattern stays in the low Ghar-Ghar band (no beeps)
 //
 // The sound authority under test is MoodEngine::serviceEmotionSound_()
 // (the display-state cycle). Assigned set (verified wire names):
 // smile+laugh -> HAPPY, love -> LOVE, stars -> WOW, angry -> ANGRY,
 // sleepy -> SLEEPY, sneeze -> SURPRISED; every other expression is
-// silent. ONLY angry repeats; the rest are one-shot per entry. The
-// gyro/touch routing and startup-gate suites (test_gyro_nav /
+// silent. EVERY assigned mood repeats while its face stays displayed
+// (each at its own designed interval; angry keeps its configurable
+// angrySoundRepeatMs). The dizzy mood's sound is STATE-driven and is
+// covered by test_dizzy_gyro.cpp together with the rotation channel.
+// The gyro/touch routing and startup-gate suites (test_gyro_nav /
 // test_shell_nav / test_startup_nav / test_touch) run untouched in
 // the same binary and prove requirement 8's navigation half.
 //
@@ -34,9 +41,11 @@
 // the shown expression, so pool[0]=smile rerolls into pool[1]=laugh)
 // at 5800-6400 and the boredom threshold schedules the sleepy peek;
 // the persistent angry mood becomes displayed at exactly t=12000
-// (idle == angryAfterMs == 10000); the growl interval is 1000 ms and
+// (idle == angryAfterMs == 10000); the angry interval is 1000 ms and
 // every tick below lands on that grid. Every play/cancel instant
-// asserted below follows from that derivation.
+// asserted below follows from that derivation, including each mood's
+// own repeat interval (happy 500 / wow 760 / love 650 / surprised 620
+// / sleepy 860 ms).
 // ============================================================
 #include <string.h>
 
@@ -131,8 +140,9 @@ void run(MoodEngine& e, uint32_t from, uint32_t to, uint32_t step) {
 }
 
 // begin + one smile touch at 2000 (the standard interaction start):
-// the smile reaction plays its own one-shot HAPPY burst at 2000, the
-// angry mood therefore becomes displayed at exactly t=12000.
+// the smile reaction plays its HAPPY burst at 2000 and repeats it at
+// 500 ms while the face stays; the angry mood therefore becomes
+// displayed at exactly t=12000.
 void armEngine(MoodEngine& e, facepack::MoodRng& rng, LogHook& hook) {
   e.setConfig(soundCfg());
   e.setRng(&rng);
@@ -194,27 +204,35 @@ void run_emotion_sound_tests() {
   // ---- 2. The angry emotion starts the growling sound ----
   // (a) the persistent angry mood (idle >= angryAfterMs): the first
   //     tick that displays the angry face fires exactly one growl
-  //     (after the deterministic earlier bursts: plays 0..2 are the
-  //     smile reaction's and the laugh/sleepy peeks' own one-shots);
+  //     (after the deterministic earlier bursts: plays 0..4 are the
+  //     smile reaction's burst + repeat, the laugh peek's burst +
+  //     repeat and the sleepy peek's burst — each repeats at its own
+  //     interval while its face stays);
   {
     MoodEngine e;
     FixedRng rng(0);
     LogHook hook;
     armEngine(e, rng, hook);    // smile reaction at 2000
     run(e, 2000, 12000, 100);   // peeks at 5800 (laugh) and 7400 (sleepy
-                                // bored peek)
-    CHECK(hook.n_ == 3);        // three one-shot bursts so far
+                                // bored peek); each sounding face repeats
+                                // its burst while displayed
+    CHECK(hook.n_ == 5);        // smile@2000 +2500, laugh@5800 +6300,
+                                // sleepy@7400 (peek ends before a repeat)
     CHECK(hook.kinds_[0] == MoodSound::HAPPY);
     CHECK(hook.kinds_[1] == MoodSound::HAPPY);
-    CHECK(hook.kinds_[2] == MoodSound::SLEEPY);
-    CHECK(hook.at_[1] == 5800);
-    CHECK(hook.at_[2] == 7400);
+    CHECK(hook.kinds_[2] == MoodSound::HAPPY);
+    CHECK(hook.kinds_[3] == MoodSound::HAPPY);
+    CHECK(hook.kinds_[4] == MoodSound::SLEEPY);
+    CHECK(hook.at_[1] == 2500);   // HAPPY repeats at 500 ms
+    CHECK(hook.at_[2] == 5800);
+    CHECK(hook.at_[3] == 6300);   // laugh peek burst + its repeat
+    CHECK(hook.at_[4] == 7400);
     e.tick(12000);              // idle hits 10000 -> angry face displayed
     CHECK(e.phase() == MoodPhase::ANGRY);
     CHECK(e.currentExpression() == facepack::MOOD_EXPR_ANGRY);
-    CHECK(hook.n_ == 4);
-    CHECK(hook.kinds_[3] == MoodSound::ANGRY);
-    CHECK(hook.at_[3] == 12000);
+    CHECK(hook.n_ == 6);
+    CHECK(hook.kinds_[5] == MoodSound::ANGRY);
+    CHECK(hook.at_[5] == 12000);
     // (b) a touch reaction that lands on the angry expression sounds
     //     for the SAME reason — the DISPLAYED emotion is angry — not
     //     because a touch happened.
@@ -258,14 +276,14 @@ void run_emotion_sound_tests() {
     armEngine(e, rng, hook);
     run(e, 2000, 12000, 100);   // up to (not incl.) the angry entry
     e.tick(12000);              // entry growl at exactly 12000
-    CHECK(hook.n_ == 4);
+    CHECK(hook.n_ == 6);
     run(e, 12100, 15600, 100);  // 3.5 s of angry face
-    CHECK(hook.n_ == 7);        // repeats at 13000/14000/15000
-    CHECK(hook.at_[4] == 13000);
-    CHECK(hook.at_[5] == 14000);
-    CHECK(hook.at_[6] == 15000);
-    CHECK(hook.kinds_[3] == MoodSound::ANGRY);  // the entry growl
-    for (uint32_t i = 4; i < hook.n_; i++) {
+    CHECK(hook.n_ == 9);        // repeats at 13000/14000/15000
+    CHECK(hook.at_[6] == 13000);
+    CHECK(hook.at_[7] == 14000);
+    CHECK(hook.at_[8] == 15000);
+    CHECK(hook.kinds_[5] == MoodSound::ANGRY);  // the entry growl
+    for (uint32_t i = 6; i < hook.n_; i++) {
       CHECK(hook.kinds_[i] == MoodSound::ANGRY);
       CHECK(hook.at_[i] - hook.at_[i - 1] == 1000);
     }
@@ -273,10 +291,10 @@ void run_emotion_sound_tests() {
   }
 
   // ---- 4. Leaving the angry emotion stops further growling ----
-  // A touch on the angry face reacts Love (a one-shot sounding mood):
-  // the pending growl repetitions are cancelled on that very tick,
-  // the Love reaction plays its OWN single cycle, and no further
-  // growl ever fires.
+  // A touch on the angry face reacts Love (a sounding mood): the
+  // pending growl repetitions are cancelled on that very tick, the
+  // Love reaction plays its OWN cycle (repeating at Love's 650 ms
+  // interval while the face stays), and no further growl ever fires.
   {
     MoodEngine e;
     FixedRng rng(0);  // angry-phase touch -> Love (0 < loveChance 30)
@@ -285,18 +303,22 @@ void run_emotion_sound_tests() {
     run(e, 2000, 12000, 100);
     e.tick(12000);              // angry entry growl
     run(e, 12100, 15500, 100);  // repeats at 13000/14000/15000
-    CHECK(hook.n_ == 7);
+    CHECK(hook.n_ == 9);
     e.onTouch(15600);           // touch while angry -> Love reaction
     CHECK(e.phase() == MoodPhase::CALM);
     CHECK(e.currentExpression() == facepack::MOOD_EXPR_LOVE);
     e.tick(15600);              // displayed emotion changed
     CHECK(hook.cancels_ >= 1);  // growl cycle cancelled
-    CHECK(hook.n_ == 8);        // + Love's own single cycle
-    CHECK(hook.kinds_[7] == MoodSound::LOVE);
-    CHECK(hook.at_[7] == 15600);
-    run(e, 15700, 16500, 100);  // reaction end (16400) + return to Default
-    CHECK(hook.n_ == 8);        // Love is one-shot; no growl came back
-    for (uint32_t i = 7; i < hook.n_; i++) {
+    CHECK(hook.n_ == 10);       // + Love's own cycle
+    CHECK(hook.kinds_[9] == MoodSound::LOVE);
+    CHECK(hook.at_[9] == 15600);
+    run(e, 15700, 16500, 100);  // reaction end (16400); Love repeats at
+                                // 16300 (reaction still displayed) and
+                                // is cancelled exactly at its end
+    CHECK(hook.n_ == 11);
+    CHECK(hook.kinds_[10] == MoodSound::LOVE);
+    CHECK(hook.at_[10] == 16300);
+    for (uint32_t i = 9; i < hook.n_; i++) {
       CHECK(hook.kinds_[i] != MoodSound::ANGRY);
     }
     CHECK(e.currentExpression() == 0);
@@ -313,67 +335,70 @@ void run_emotion_sound_tests() {
     armEngine(e, rng, hook);
     run(e, 2000, 12000, 100);
     e.tick(12000);              // angry entry growl, cycle armed
-    CHECK(hook.n_ == 4);
+    CHECK(hook.n_ == 6);
     e.preview(4, 12500);        // "smirk" — a silent emotion
     e.tick(12500);
     CHECK(e.currentExpression() == 4);
     CHECK(hook.cancels_ >= 1);
-    CHECK(hook.n_ == 4);        // nothing for the silent preview
+    CHECK(hook.n_ == 6);        // nothing for the silent preview
     run(e, 12600, 16400, 100);  // smirk stays displayed: fully silent
-    CHECK(hook.n_ == 4);        // no further growls
+    CHECK(hook.n_ == 6);        // no further growls
   }
 
   // ---- 6. Re-entering the angry emotion starts a FRESH cycle ----
   // After the cancel above, idle runs out again: the re-entry fires a
   // new growl immediately and the repeat interval restarts from THAT
   // instant (not from the cancelled schedule). The deterministic
-  // intermediate play is the Love preview's own one-shot plus the
-  // post-preview sleepy BORED peek's own one-shot (the first calm
-  // window after the preview crosses the boredom threshold).
+  // intermediate plays are the Love preview's own cycle (repeating at
+  // Love's 650 ms interval inside its preview window) plus the
+  // post-preview sleepy BORED peek's own burst (the first calm window
+  // after the preview crosses the boredom threshold).
   {
     MoodEngine e;
     FixedRng rng(0);
     LogHook hook;
     armEngine(e, rng, hook);
     run(e, 2000, 12000, 100);
-    e.tick(12000);              // first angry window (growl #4)
-    CHECK(hook.n_ == 4);
+    e.tick(12000);              // first angry window (growl #6)
+    CHECK(hook.n_ == 6);
     e.preview(facepack::MOOD_EXPR_LOVE, 12500);
     e.tick(12500);              // cancelled + Love's own cycle
     CHECK(hook.cancels_ >= 1);
-    CHECK(hook.n_ == 5);
-    CHECK(hook.kinds_[4] == MoodSound::LOVE);
-    run(e, 12600, 16500, 100);  // Love one-shot: silent preview tail
+    CHECK(hook.n_ == 7);
+    CHECK(hook.kinds_[6] == MoodSound::LOVE);
+    run(e, 12600, 16500, 100);  // Love preview window: repeats at its
+                                // 650 ms interval (13200/13900/14600/
+                                // 15300/16000) until the window ends
+    CHECK(hook.n_ == 12);
     e.tick(16500);  // preview ends -> Default -> cancel (peek at 19500)
-    CHECK(hook.n_ == 5);        // no play for the silent return
+    CHECK(hook.n_ == 12);       // no play for the silent return
     e.tick(17500);              // idle crosses boredAfterMs -> first
                                 // bored peek scheduled at 17900
     e.tick(17900);
-    CHECK(hook.n_ == 6);        // sleepy peek's own SLEEPY burst
-    CHECK(hook.kinds_[5] == MoodSound::SLEEPY);
-    CHECK(hook.at_[5] == 17900);
-    e.tick(18500);              // peek ends -> cancel
+    CHECK(hook.n_ == 13);       // sleepy peek's own SLEEPY burst
+    CHECK(hook.kinds_[12] == MoodSound::SLEEPY);
+    CHECK(hook.at_[12] == 17900);
+    e.tick(18500);              // peek ends -> cancel (before a repeat)
     run(e, 18600, 22500, 100);  // a squint bored peek passes (silent)
-    CHECK(hook.n_ == 6);
+    CHECK(hook.n_ == 13);
     e.tick(22500);              // idle 10000 -> ANGRY again
     CHECK(e.phase() == MoodPhase::ANGRY);
-    CHECK(hook.n_ == 7);        // fresh entry growl NOW
-    CHECK(hook.at_[6] == 22500);
+    CHECK(hook.n_ == 14);       // fresh entry growl NOW
+    CHECK(hook.at_[13] == 22500);
     e.tick(23500);              // interval restarted from 22500
-    CHECK(hook.n_ == 8);
-    CHECK(hook.at_[7] == 23500);
-    CHECK(hook.kinds_[6] == MoodSound::ANGRY);
-    CHECK(hook.kinds_[7] == MoodSound::ANGRY);
+    CHECK(hook.n_ == 15);
+    CHECK(hook.at_[14] == 23500);
+    CHECK(hook.kinds_[13] == MoodSound::ANGRY);
+    CHECK(hook.kinds_[14] == MoodSound::ANGRY);
   }
 
   // ---- 7. No overlapping or stacked sound sequences ----
   // A long mixed run (touches every 12 s cross the anger threshold in
   // between; reactions vary via the LCG). Invariants: every sound is
   // the DISPLAYED emotion's own assigned effect; two plays never
-  // share a tick; the angry growl repeats only a full interval apart
-  // (or after a cancel — a fresh cycle); every OTHER mood sound can
-  // only sound again after a cancel (one-shot per displayed-entry) —
-  // the engine can never run two sound cycles at once.
+  // share a tick; every mood repeats only a full interval apart (its
+  // own moodSoundRepeatMs) or after a cancel (a fresh cycle) — the
+  // engine can never run two sound cycles at once.
   {
     MoodEngine e;
     e.setConfig(soundCfg());
@@ -396,11 +421,9 @@ void run_emotion_sound_tests() {
         if (checked > 0) {
           const uint32_t gap = hook.at_[checked] - hook.at_[checked - 1];
           const bool freshCycle = hook.cancels_ > lastCancelCount;
-          if (hook.kinds_[checked] == MoodSound::ANGRY) {
-            CHECK(gap >= 1000 || freshCycle);
-          } else {
-            CHECK(freshCycle);  // one-shot: repeats need a fresh cycle
-          }
+          const uint32_t rep = facepack::moodSoundRepeatMs(
+              hook.kinds_[checked], e.config());
+          CHECK(gap >= rep || freshCycle);  // controlled repetition only
         }
         lastCancelCount = hook.cancels_;
         checked++;
@@ -440,14 +463,15 @@ void run_emotion_sound_tests() {
     run(e, 4800, 14000, 100);  // touch clock was reset at 4000
     e.tick(14000);                         // idle hits 10000 here
     CHECK(e.phase() == MoodPhase::ANGRY);  // same threshold as before
-    CHECK(hook.n_ == 4);                   // peeks + the ANGRY mood's growl
-    CHECK(hook.at_[3] == 14000);
-    CHECK(hook.kinds_[3] == MoodSound::ANGRY);
+    CHECK(hook.n_ == 5);                   // laugh burst + the smile/sleepy
+                                           // peek bursts + the ANGRY growl
+    CHECK(hook.at_[4] == 14000);
+    CHECK(hook.kinds_[4] == MoodSound::ANGRY);
     e.onTouch(14100);
     CHECK(e.phase() == MoodPhase::CALM);
     e.tick(14100);                         // Love reaction's own cycle
-    CHECK(hook.n_ == 5);
-    CHECK(hook.kinds_[4] == MoodSound::LOVE);
+    CHECK(hook.n_ == 6);
+    CHECK(hook.kinds_[5] == MoodSound::LOVE);
     CHECK(hook.cancels_ >= 1);             // growl cycle cancelled
     // Glue level: the pack still renders reactions and returns to
     // Default; the sound policy holds through facepack::* too. The
@@ -475,11 +499,14 @@ void run_emotion_sound_tests() {
     // this update touches none of their inputs.
   }
 
-  // ---- 9. Cancellation when changing moods; new moods are one-shot ----
+  // ---- 9. Cancellation when changing moods; every mood is ----
+  // ---- continuous (0.7.2): repeats at its own interval while  ----
+  // ---- its face stays, stops the tick the face changes        ----
   // Sounding -> sounding -> silent switches: each change cancels the
   // previous mood's cycle on the very tick and starts the new mood's
-  // SINGLE expressive cycle. The wow cycle (an ~820 ms arc) is never
-  // re-armed while the stars face stays displayed.
+  // own cycle. The wow cycle repeats every 760 ms while the stars face
+  // stays displayed (3300/4100/4900/5700 on the 100 ms grid), and the
+  // sleepy/surprised switches cancel it exactly on their entry ticks.
   {
     MoodEngine e;
     FixedRng rng(0);
@@ -498,23 +525,27 @@ void run_emotion_sound_tests() {
     CHECK(hook.n_ == 2);
     CHECK(hook.kinds_[1] == MoodSound::WOW);
     CHECK(hook.at_[1] == 2500);
-    run(e, 2600, 6400, 100);    // stars displayed for ~4 s
-    CHECK(hook.n_ == 2);        // ONE smooth cycle — never repeated
+    run(e, 2600, 6400, 100);    // stars displayed for ~4 s: the wow
+                                // swell repeats at 760 ms intervals
+    CHECK(hook.n_ == 6);        // repeats at 3300/4100/4900/5700
+    for (uint32_t i = 1; i < hook.n_; i++) {
+      CHECK(hook.kinds_[i] == MoodSound::WOW);
+    }
     e.preview(facepack::MOOD_EXPR_SLEEPY, 7000);
     e.tick(7000);
-    CHECK(hook.n_ == 3);
-    CHECK(hook.kinds_[2] == MoodSound::SLEEPY);
-    CHECK(hook.at_[2] == 7000);
+    CHECK(hook.n_ == 7);
+    CHECK(hook.kinds_[6] == MoodSound::SLEEPY);
+    CHECK(hook.at_[6] == 7000);
     e.preview(facepack::MOOD_EXPR_SNEEZE, 7500);
     e.tick(7500);
-    CHECK(hook.n_ == 4);
-    CHECK(hook.kinds_[3] == MoodSound::SURPRISED);
-    CHECK(hook.at_[3] == 7500);
+    CHECK(hook.n_ == 8);
+    CHECK(hook.kinds_[7] == MoodSound::SURPRISED);
+    CHECK(hook.at_[7] == 7500);
     e.returnToDefault(8000);
     e.tick(8000);
     CHECK(hook.cancels_ == 4);  // every change cancelled its predecessor
     run(e, 8100, 10900, 100);   // Default face: fully silent
-    CHECK(hook.n_ == 4);
+    CHECK(hook.n_ == 8);
     CHECK(e.currentExpression() == 0);
   }
 
@@ -542,5 +573,51 @@ void run_emotion_sound_tests() {
       CHECK(hook.n_ == 0);
       CHECK(hook.cancels_ == 0);
     }
+  }
+
+  // ---- 11. Continuous-sound invariants (Fix 6) ----
+  // Every assigned mood REPEATS its own phrase while displayed: the
+  // repeat interval is inside the shared clamp band and STRICTLY
+  // LONGER than its own burst (the seamless-loop invariant — the
+  // sequencer restarts a repetition only after the previous burst and
+  // its breath finished), and every pattern stays in the LOW Ghar
+  // Ghar band (<= 140 Hz — higher notes read as beeps on the passive
+  // buzzer) with bounded note counts, windows and duty levels.
+  {
+    const MoodConfig cfg = soundCfg();
+    static const MoodSound kAssigned[] = {
+        MoodSound::HAPPY, MoodSound::LOVE,    MoodSound::ANGRY,
+        MoodSound::WOW,   MoodSound::SURPRISED, MoodSound::SLEEPY,
+        MoodSound::DIZZY};
+    const uint8_t assignedCount =
+        sizeof(kAssigned) / sizeof(kAssigned[0]);
+    CHECK(assignedCount == 7);  // 6 expression-assigned + the dizzy state
+    for (uint8_t k = 0; k < assignedCount; k++) {
+      const MoodSound s = kAssigned[k];
+      uint8_t n = 0;
+      const facepack::MoodNote* notes = facepack::moodSoundTune(s, &n);
+      CHECK(notes != nullptr);
+      CHECK(n >= 1 && n <= facepack::MOOD_SOUND_MAX_NOTES);
+      uint32_t total = 0;
+      uint16_t maxHz = 0;
+      for (uint8_t j = 0; j < n; j++) {
+        CHECK(notes[j].hz == 0 || notes[j].hz <= 140);  // NO beeps
+        CHECK(notes[j].ms >= 20);
+        CHECK(notes[j].level >= 1 && notes[j].level <= 100);
+        if (notes[j].hz > maxHz) maxHz = notes[j].hz;
+        total += notes[j].ms;
+      }
+      CHECK(maxHz >= 60);  // still a growl, not near-silence
+      CHECK(total <= facepack::MOOD_SOUND_MAX_MS);
+      const uint32_t rep = facepack::moodSoundRepeatMs(s, cfg);
+      CHECK(rep >= facepack::MOOD_SOUND_REPEAT_FLOOR_MS);
+      CHECK(rep <= facepack::MOOD_SOUND_REPEAT_CEILING_MS);
+      CHECK(rep > total);  // a breath always separates the repetitions
+    }
+    // The DIZZY sound is state-driven: the dizzy FACE ("glitch") is
+    // NOT in the expression->sound table (it stays silent whenever it
+    // is shown as an ordinary touch reaction / peek face).
+    CHECK(facepack::moodSoundForExpression(facepack::MOOD_EXPR_DIZZY_FACE) ==
+          MoodSound::NONE);
   }
 }
