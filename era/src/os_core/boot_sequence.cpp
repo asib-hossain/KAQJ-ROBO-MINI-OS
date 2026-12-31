@@ -46,12 +46,18 @@ EspMoodRng g_espMoodRng;
 // existing non-blocking TuneSequencer + AudioOutput. Nothing here
 // blocks; idle stays silent (duty 0 between/after notes). Missing or
 // failed audio makes play() a no-op (non-fatal by design).
-// 0.7.0 emotion-sound update: cancel() drops the pending burst notes
-// the moment the displayed emotion changes (the engine's sound cycle
-// calls it) — no growl tail can linger into a silent emotion. The
-// note currently sounding still ends at its own <= ms window (duty 0
-// afterwards): one finite note, not a sequence, and never a cut into
-// the single shared AudioOutput while another surface may be using it.
+// 0.7.0/0.7.1 emotion-sound update: each note carries its own
+// intensity level (duty-depth share) — soft whisper vs strong growl
+// per the mood's pattern — scaled per tone WITHOUT touching the
+// global volume setting, so menu-confirm, wake, game and timer
+// sounds are untouched. cancel() drops the pending burst notes the
+// moment the displayed emotion changes (the engine's sound cycle
+// calls it, also when switching between two sounding moods) — no
+// growl tail can linger into another emotion. The note currently
+// sounding still ends at its own <= ms window (duty 0 afterwards, or
+// is replaced by the next burst's first tone): one finite note, not
+// a sequence, and never a cut into the single shared AudioOutput
+// while another surface may be using it.
 class MoodTunePlayer : public facepack::MoodSoundHook {
  public:
   void bind(hal::AudioOutput* audio) { audio_ = audio; }
@@ -68,6 +74,7 @@ class MoodTunePlayer : public facepack::MoodSoundHook {
     for (uint8_t i = 0; i < count; i++) {
       notes_[i].hz = notes[i].hz;
       notes_[i].ms = notes[i].ms;
+      notes_[i].level = notes[i].level;
     }
     seq_.play(notes_, count);  // member array: valid until finished
   }
