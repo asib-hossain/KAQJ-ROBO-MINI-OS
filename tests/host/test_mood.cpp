@@ -534,8 +534,9 @@ void run_mood_tests() {
     CHECK(e.idle());
   }
 
-  // ---- 11. Emotion-driven sound policy (0.7.0): no touch sound, ----
-  // ---- controlled angry repetition, silent idle               ----
+  // ---- 11. Emotion-driven sound policy (0.7.1): sound follows the ----
+  // ---- displayed emotion, controlled angry repetition, one-shot  ----
+  // ---- mood cycles, silent idle                                   ----
   {
     MoodEngine e;
     MoodConfig c = fastCfg();
@@ -549,22 +550,38 @@ void run_mood_tests() {
     e.begin(1000, 0);
     uint32_t checked = 0;   // plays verified so far (<= 1 per tick)
     uint32_t lastPlayAt = 0;
+    uint32_t lastCancelCount = 0;
     for (uint32_t t = 1000; t < 1000 + 91000; t += 100) {
-      if (t % 30000 == 0) e.onTouch(t);  // reactions: silent unless angry
+      if (t % 30000 == 0) e.onTouch(t);  // reactions show their own emotion
       e.tick(t);
-      // Any sound this tick is the angry growl, requires the angry
-      // face to be the displayed emotion right now, and never comes
-      // faster than the configured repeat interval.
+      // Any sound this tick is the DISPLAYED emotion's own assigned
+      // effect, never a sound for a silent face, and repetition only
+      // happens on the ANGRY cycle's configured interval — every
+      // other mood effect is one cycle per displayed-entry and can
+      // only sound again after the engine cancelled (the emotion
+      // changed away and back).
       while (checked < hook.count_ && checked < 256) {
-        CHECK(hook.sounds_[checked] == MoodSound::ANGRY);
-        CHECK(e.currentExpression() == facepack::MOOD_EXPR_ANGRY);
-        CHECK(checked == 0 || t - lastPlayAt >= 1500);
+        const MoodSound shown =
+            facepack::moodSoundForExpression(e.currentExpression());
+        CHECK(shown != MoodSound::NONE);
+        CHECK(hook.sounds_[checked] == shown);
+        CHECK(checked == 0 || t - lastPlayAt >= 100);
+        if (checked > 0) {
+          const uint32_t gap = t - lastPlayAt;
+          const bool freshCycle = hook.cancels_ > lastCancelCount;
+          if (hook.sounds_[checked] == MoodSound::ANGRY) {
+            CHECK(gap >= 1500 || freshCycle);
+          } else {
+            CHECK(freshCycle);  // one-shot moods never repeat in place
+          }
+        }
         lastPlayAt = t;
+        lastCancelCount = hook.cancels_;
         checked++;
       }
     }
     CHECK(hook.count_ > 0);  // the run did exercise angry growls
-    CHECK(hook.cancels_ > 0);  // ...and every angry window was cancelled
+    CHECK(hook.cancels_ > 0);  // ...and every window was cancelled
     // Every effect is short, finite, audible-range and pause-capable.
     for (uint32_t i = 0; i < hook.count_ && i < 256; i++) {
       uint8_t n = 0;
@@ -575,12 +592,14 @@ void run_mood_tests() {
       for (uint8_t j = 0; j < n; j++) {
         CHECK(notes[j].hz == 0 || (notes[j].hz >= 50 && notes[j].hz <= 4000));
         CHECK(notes[j].ms >= 20);
+        CHECK(notes[j].level >= 1 && notes[j].level <= 100);
         total += notes[j].ms;
       }
       CHECK(total <= facepack::MOOD_SOUND_MAX_MS);
     }
     // Long run with no touches at all: idle must stay fully silent
-    // (soundOnAngryEntry=false leaves even the angry mood silent).
+    // (soundOnAngryEntry=false leaves even the angry mood silent and
+    // mutes every assigned mood effect with it — the master gate).
     MoodEngine e2;
     MoodConfig c2 = fastCfg();
     c2.soundOnAngryEntry = false;
@@ -756,63 +775,127 @@ void run_mood_tests() {
     CHECK(!facepack::active());
   }
 
-  // ---- 15. Emotion sound assignment (0.7.0): ONLY the angry face ----
+  // ---- 15. Emotion sound assignment (0.7.1): the selected mood set ----
   {
-    // Exactly ONE emotion has an assigned sound: the angry face.
-    CHECK(facepack::moodSoundForExpression(facepack::MOOD_EXPR_ANGRY) ==
-          MoodSound::ANGRY);
+    // The verified mapping (wire names from DASAI_EXPRESSION_NAMES;
+    // nothing guessed): smile+laugh -> HAPPY, love -> LOVE,
+    // stars -> WOW, angry -> ANGRY, sleepy -> SLEEPY, sneeze ->
+    // SURPRISED. Every one of the other 18 expressions is silent.
+    static const uint8_t kSounding[] = {
+        facepack::MOOD_EXPR_SMILE,  facepack::MOOD_EXPR_LAUGH,
+        facepack::MOOD_EXPR_LOVE,   facepack::MOOD_EXPR_STARS,
+        facepack::MOOD_EXPR_ANGRY,  facepack::MOOD_EXPR_SLEEPY,
+        facepack::MOOD_EXPR_SNEEZE};
+    static const MoodSound kExpected[] = {
+        MoodSound::HAPPY, MoodSound::HAPPY, MoodSound::LOVE,
+        MoodSound::WOW,   MoodSound::ANGRY, MoodSound::SLEEPY,
+        MoodSound::SURPRISED};
+    const uint8_t soundingCount =
+        sizeof(kSounding) / sizeof(kSounding[0]);
     uint8_t sounding = 0;
     for (uint8_t i = 0; i < facepack::MOOD_EXPRESSION_COUNT; i++) {
-      if (facepack::moodSoundForExpression(i) != MoodSound::NONE) {
-        sounding++;
-        CHECK(i == facepack::MOOD_EXPR_ANGRY);
+      const MoodSound s = facepack::moodSoundForExpression(i);
+      MoodSound expected = MoodSound::NONE;
+      for (uint8_t k = 0; k < soundingCount; k++) {
+        if (kSounding[k] == i) expected = kExpected[k];
       }
+      CHECK(s == expected);
+      if (s != MoodSound::NONE) sounding++;
     }
-    CHECK(sounding == 1);
-    // The resting face and every reaction-pool member but angry are
-    // completely silent (touch can never sound by itself).
+    CHECK(sounding == 7);
+    // The resting face is silent...
     CHECK(facepack::moodSoundForExpression(facepack::MOOD_EXPR_DEFAULT) ==
           MoodSound::NONE);
-    for (uint8_t i = 0; i < facepack::MOOD_REACTION_POOL_COUNT; i++) {
-      const uint8_t e = facepack::MOOD_REACTION_POOL[i];
-      const MoodSound s = facepack::moodSoundForExpression(e);
-      if (e == facepack::MOOD_EXPR_ANGRY) {
-        CHECK(s == MoodSound::ANGRY);
-      } else {
-        CHECK(s == MoodSound::NONE);
-      }
-    }
-    // Silent emotions have NO effect table at all.
+    // ...and every assigned mood has a finite, pause-separated, LOW-
+    // pitched effect table (the growl band — never a beep, click,
+    // notification tone or melody register).
     for (uint8_t i = 0; i < facepack::MOOD_EXPRESSION_COUNT; i++) {
       uint8_t n = 0;
-      const facepack::MoodNote* t = facepack::moodSoundTune(
-          facepack::moodSoundForExpression(i), &n);
-      if (i == facepack::MOOD_EXPR_ANGRY) {
-        CHECK(t != nullptr && n >= 1);
-      } else {
+      const MoodSound s = facepack::moodSoundForExpression(i);
+      const facepack::MoodNote* t = facepack::moodSoundTune(s, &n);
+      if (s == MoodSound::NONE) {
         CHECK(t == nullptr && n == 0);
+        continue;
       }
+      CHECK(t != nullptr);
+      CHECK(n >= 1 && n <= facepack::MOOD_SOUND_MAX_NOTES);
+      uint32_t total = 0;
+      bool hasPause = false;
+      for (uint8_t j = 0; j < n; j++) {
+        CHECK(t[j].hz == 0 ||
+              (t[j].hz >= 50 && t[j].hz < 220));  // low growl band
+        CHECK(t[j].ms >= 20);
+        CHECK(t[j].level >= 1 && t[j].level <= 100);
+        if (t[j].hz == 0) hasPause = true;
+        total += t[j].ms;
+      }
+      CHECK(hasPause);
+      CHECK(total <= facepack::MOOD_SOUND_MAX_MS);
     }
     uint8_t n = 99;
     CHECK(facepack::moodSoundTune(MoodSound::NONE, &n) == nullptr);
     CHECK(n == 0);
-    // The angry growl itself: short, finite, LOW-pitched and pause-
-    // separated ("Grrr... Grrr..." — never a continuous tone).
+    CHECK(facepack::moodSoundTune(MoodSound::SOFT, &n) == nullptr);
+    CHECK(facepack::moodSoundTune(MoodSound::BLIP, &n) == nullptr);
+    // The angry growl is preserved EXACTLY (hardware-confirmed):
+    // two low growls separated by a pause, full drive.
     uint8_t gn = 0;
     const facepack::MoodNote* g =
         facepack::moodSoundTune(MoodSound::ANGRY, &gn);
     CHECK(g != nullptr);
-    CHECK(gn >= 2 && gn <= facepack::MOOD_SOUND_MAX_NOTES);
-    uint32_t total = 0;
-    bool hasPause = false;
-    for (uint8_t j = 0; j < gn; j++) {
-      CHECK(g[j].hz == 0 || (g[j].hz >= 50 && g[j].hz < 200));  // low growl
-      if (g[j].hz == 0) hasPause = true;
-      CHECK(g[j].ms >= 20);
-      total += g[j].ms;
-    }
-    CHECK(hasPause);
-    CHECK(total <= facepack::MOOD_SOUND_MAX_MS);
+    CHECK(gn == 3);
+    CHECK(g[0].hz == 117 && g[0].ms == 90 && g[0].level == 100);
+    CHECK(g[1].hz == 0 && g[1].ms == 80);
+    CHECK(g[2].hz == 98 && g[2].ms == 110 && g[2].level == 100);
+    // Repetition policy: ANGRY repeats at the configured interval;
+    // every other mood sound is a single cycle per displayed-entry.
+    MoodConfig rc;
+    rc.angrySoundRepeatMs = 1234;
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::ANGRY, rc) == 1234);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::HAPPY, rc) == 0);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::LOVE, rc) == 0);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::WOW, rc) == 0);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::SURPRISED, rc) == 0);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::SLEEPY, rc) == 0);
+    CHECK(facepack::moodSoundRepeatMs(MoodSound::NONE, rc) == 0);
+    // WOW: ONE smooth intensity arc — soft -> stronger -> strongest
+    // -> softer -> silent; the frequencies rise then fall inside the
+    // low band; breath pauses separate the stages.
+    uint8_t wn = 0;
+    const facepack::MoodNote* w =
+        facepack::moodSoundTune(MoodSound::WOW, &wn);
+    CHECK(w != nullptr && wn == 8);
+    CHECK(w[0].level < w[2].level && w[2].level < w[4].level);  // rise
+    CHECK(w[4].level > w[6].level && w[6].level > w[7].level);  // fall
+    CHECK(w[0].hz < w[2].hz && w[2].hz < w[4].hz);              // rise
+    CHECK(w[4].hz > w[7].hz);                                   // fall
+    CHECK(w[1].hz == 0 && w[3].hz == 0 && w[5].hz == 0);        // breaths
+    // SURPRISED: starts suddenly (loudest note first), then fades.
+    uint8_t sn = 0;
+    const facepack::MoodNote* sp =
+        facepack::moodSoundTune(MoodSound::SURPRISED, &sn);
+    CHECK(sp != nullptr && sn == 5);
+    CHECK(sp[0].level > sp[2].level && sp[2].level > sp[4].level);
+    // SLEEPY: the quietest pattern (very soft), lowest band (<100 Hz).
+    uint8_t yn = 0;
+    const facepack::MoodNote* yp =
+        facepack::moodSoundTune(MoodSound::SLEEPY, &yn);
+    CHECK(yp != nullptr && yn == 3);
+    CHECK(yp[0].level <= 25 && yp[2].level <= 25);
+    CHECK(yp[0].hz < 100 && yp[2].hz < 100);
+    // HAPPY: quick playful pulses (every sounding window short).
+    uint8_t hn = 0;
+    const facepack::MoodNote* hp =
+        facepack::moodSoundTune(MoodSound::HAPPY, &hn);
+    CHECK(hp != nullptr && hn == 5);
+    CHECK(hp[0].ms <= 70 && hp[2].ms <= 70 && hp[4].ms <= 70);
+    // LOVE: slow gentle pulses (long windows, soft levels).
+    uint8_t ln = 0;
+    const facepack::MoodNote* lp =
+        facepack::moodSoundTune(MoodSound::LOVE, &ln);
+    CHECK(lp != nullptr && ln == 3);
+    CHECK(lp[0].ms >= 90 && lp[2].ms >= 90);
+    CHECK(lp[0].level <= 40 && lp[2].level <= 40);
   }
 
   // ---- 16. Expression display names (Faces menu captions) ----
