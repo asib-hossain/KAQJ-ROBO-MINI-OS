@@ -38,6 +38,7 @@ tests/host/test_commands.cpp
 tests/host/test_game.cpp
 tests/host/test_settings.cpp
 tests/host/test_tune.cpp
+tests/host/test_dizzy_gyro.cpp
 tests/host/test_games_hub.cpp
 tests/host/test_timer.cpp
 tests/host/test_ui.cpp
@@ -55,6 +56,7 @@ era/src/os_config/hardware_profile.cpp
 era/src/hal/audio_pwm.cpp
 era/src/hal/touch_decoder.cpp
 era/src/hal/gyro_math.cpp
+era/src/hal/gyro_dizzy.cpp
 era/src/hal/tune.cpp
 era/src/os_core/clock_model.cpp
 era/src/os_core/command_parser.cpp
