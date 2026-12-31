@@ -464,6 +464,10 @@ void loop() {
   if (shell.audio != nullptr) shell.audio->tick(now);
   // 0.6.0: advances the Pet Mood System's one-shot sound effects (the
   // non-blocking note schedule started by facepack mood events).
+  // 0.7.0 emotion-sound policy: the mood sound follows the DISPLAYED
+  // emotion — only the angry face sounds (a short low growl repeated
+  // at a controlled interval while it stays displayed); touch itself
+  // never plays anything, and every other emotion stays silent.
   serviceMoodSound(now);
 
   // ---- 0.3.1 long-touch reaction (home face only) ----
