@@ -59,7 +59,13 @@ class AudioOutput {
   // Non-blocking beep: starts the square wave and returns immediately.
   // Call tick(now) from the main loop; the tone stops itself (duty 0)
   // once ms elapsed. Same validation as tone().
-  bool startTone(uint32_t hz, uint32_t ms, uint32_t now);
+  // levelPercent (0.7.1 mood-sound update): optional PER-TONE duty-depth
+  // scaling for expressive intensity (soft whisper -> full drive). It
+  // scales THIS tone's on-duty only — the global volume setting is
+  // never touched, so other sound surfaces are unaffected. Default 100
+  // = exactly the historical behavior (every pre-existing caller).
+  bool startTone(uint32_t hz, uint32_t ms, uint32_t now,
+                 uint8_t levelPercent = 100);
 
   // Stop an in-flight startTone once its time has elapsed. Safe to call
   // every loop iteration; no-op when idle.
@@ -89,5 +95,14 @@ class AudioOutput {
 // verify the protective duty limits without LEDC hardware. Returns 0
 // (silent) at volume 0 and never exceeds the ceiling at volume 100.
 uint32_t pwmDutyFor(const hw::HardwareProfile& profile, uint8_t volumePercent);
+
+// Same duty, further scaled by a per-tone intensity level 0..100 (0.7.1
+// mood-sound update): the expressive duty-depth shaping used by the
+// mood sound patterns (soft whisper -> full drive). Pure and host-
+// testable. level 100 returns EXACTLY pwmDutyFor(profile, volume); a
+// level above 100 is clamped to 100. The global volume state is never
+// read or written here beyond the passed-in value.
+uint32_t pwmDutyForLevel(const hw::HardwareProfile& profile,
+                         uint8_t volumePercent, uint8_t levelPercent);
 
 }  // namespace hal

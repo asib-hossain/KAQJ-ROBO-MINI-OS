@@ -18,6 +18,11 @@ namespace hal {
 struct TuneNote {
   uint16_t hz;  // 0 = silent pause
   uint16_t ms;  // duration (clamped by AudioOutput)
+  // 0.7.1 mood-sound update: per-note intensity (duty-depth scaling
+  // 0..100, 100 = full historical drive). Defaulted so every existing
+  // table keeps its exact behavior; only mood patterns set lower
+  // levels for expressive soft/strong shaping.
+  uint8_t level = 100;
 };
 
 class TuneSequencer {
