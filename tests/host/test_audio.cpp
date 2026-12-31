@@ -117,6 +117,24 @@ void run_audio_tests() {
     CHECK(d <= hal::pwmDutyFor(buzzerP, 100));
     prev = d;
   }
+
+  // ---- per-tone intensity (pwmDutyForLevel, 0.7.1 mood-sound) ----
+  // Level 100 is the exact identity for every volume (the historical
+  // behavior of every pre-existing caller); lower levels scale the
+  // duty depth down monotonically; 0 is silent; >100 clamps.
+  CHECK(hal::pwmDutyForLevel(buzzerP, 100, 100) ==
+        hal::pwmDutyFor(buzzerP, 100));
+  CHECK(hal::pwmDutyForLevel(buzzerP, 50, 100) ==
+        hal::pwmDutyFor(buzzerP, 50));
+  CHECK(hal::pwmDutyForLevel(buzzerP, 0, 100) == 0);      // silent volume
+  CHECK(hal::pwmDutyForLevel(buzzerP, 100, 50) == 256);   // half drive
+  CHECK(hal::pwmDutyForLevel(buzzerP, 100, 25) == 128);   // whisper
+  CHECK(hal::pwmDutyForLevel(buzzerP, 100, 0) == 0);      // level silence
+  CHECK(hal::pwmDutyForLevel(buzzerP, 100, 200) == 512);  // clamped to 100
+  for (uint8_t lvl = 0; lvl < 100; lvl++) {
+    CHECK(hal::pwmDutyForLevel(buzzerP, 100, lvl) <=
+          hal::pwmDutyForLevel(buzzerP, 100, lvl + 1));  // monotone
+  }
   // A fresh buzzer-profile instance starts, runs and returns to
   // idle-silent exactly like the amplifier profile.
   hal::AudioOutput bz(buzzerP);
@@ -128,5 +146,13 @@ void run_audio_tests() {
   bz.tick(39);  // inside window
   CHECK(bz.toneActive() == true);
   bz.tick(40);  // window over -> silent (duty 0 by design)
+  CHECK(bz.toneActive() == false);
+  // The 4-argument startTone() keeps the same scheduling contract
+  // (the per-tone level only shapes the duty depth on hardware).
+  CHECK(bz.startTone(150, 40, 100, 30) == true);  // soft growl note
+  CHECK(bz.toneActive() == true);
+  bz.tick(139);
+  CHECK(bz.toneActive() == true);
+  bz.tick(140);  // window over -> silent
   CHECK(bz.toneActive() == false);
 }

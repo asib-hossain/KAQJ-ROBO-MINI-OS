@@ -77,4 +77,14 @@ void run_tune_tests() {
   CHECK(!t.active());
   t.tick(5000, pwm);
   CHECK(!t.active());
+
+  // ---- 0.7.1: per-note intensity rides in the note struct ----
+  // Legacy two-field initializers keep the full drive level (level
+  // 100); mood patterns may set a lower per-note level and the
+  // sequencer forwards it to startTone() unchanged.
+  const hal::TuneNote shaped{440, 60, 30};
+  CHECK(shaped.hz == 440 && shaped.ms == 60);
+  CHECK(shaped.level == 30);
+  const hal::TuneNote plain{440, 60};
+  CHECK(plain.level == 100);  // NSDMI default = historical behavior
 }
