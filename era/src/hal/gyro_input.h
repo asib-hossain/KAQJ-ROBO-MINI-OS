@@ -65,6 +65,19 @@ class GyroInput : public InputHAL {
   // Diagnostics (not consumed by takeDizzyEvent).
   const GyroDizzyClassifier& dizzy() const { return dizzy_; }
 
+  // ---- Phase 1A cosmetic eye-follow: read-only sample copy ----
+  // The most recent ACCEPTED fresh sensor frame (the exact frame the
+  // tilt engine and the dizzy classifier consumed this poll). Read-
+  // only plumbing for the cosmetic facepack::EyeFollow mapper: no new
+  // I2C traffic, no sampling-protocol change, no engine state shared.
+  // false before the first accepted frame and after out == nullptr.
+  // Stale after auto-disable is harmless — callers gate on ready().
+  bool lastSample(GyroSample* out) const {
+    if (out == nullptr || !lastSampleValid_) return false;
+    *out = lastSample_;
+    return true;
+  }
+
  private:
   // MPU-6050 register map (the subset this driver uses).
   static constexpr uint8_t kRegSmplrtDiv = 0x19;
@@ -101,6 +114,8 @@ class GyroInput : public InputHAL {
   GyroDizzyClassifier dizzy_;  // Fix 6: rotation-gesture channel (pure)
   GyroSamplingGate gate_;  // pure sampling/health protocol (gyro_math)
   GyroDizzyEvent dizzyEv_ = GyroDizzyEvent::NONE;  // pending take
+  GyroSample lastSample_{};       // Phase 1A: read-only copy (see above)
+  bool lastSampleValid_ = false;  // true after the first accepted frame
   bool ready_ = false;
 };
 

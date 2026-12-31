@@ -190,6 +190,11 @@ InputEvent GyroInput::poll(uint32_t now) {
   }
   gate_.noteBusOk();
   gate_.noteFreshFrame(now);
+  // Phase 1A: remember the accepted frame for the read-only cosmetic
+  // copy (lastSample()). A plain struct copy — no protocol, engine or
+  // navigation state is touched.
+  lastSample_ = s;
+  lastSampleValid_ = true;
   // Fix 6: the same fresh frame feeds the separate rotation-gesture
   // channel (pure classifier, one step per accepted sample). At most
   // one START/END per frame; the shell takes it after poll().
