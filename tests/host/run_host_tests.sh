@@ -47,6 +47,7 @@ tests/host/test_website_app.cpp
 tests/host/test_facepack.cpp
 tests/host/test_mood.cpp
 tests/host/test_emotion_sound.cpp
+tests/host/test_glance_eye_follow.cpp
 tests/host/test_face_062.cpp
 tests/host/test_single_engine.cpp
 era/src/os_config/brand_config.cpp
@@ -78,6 +79,7 @@ era/src/apps/settings_app.cpp
 era/src/apps/website_app.cpp
 era/src/facepack/dasai_mochi.cpp
 era/src/facepack/mood_engine.cpp
+era/src/facepack/eye_follow.cpp
 era/src/facepack/dasai_mochi_data.cpp
 era/src/ui/theme.cpp
 era/src/net/json_lite.cpp
