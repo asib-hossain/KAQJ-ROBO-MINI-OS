@@ -50,16 +50,21 @@
 //                 can keep a reaction on screen or restart it
 //                 indefinitely (animation "completion" is time-based;
 //                 there is no callback that can re-arm it).
-//   Sound       — emotion-state-driven (0.7.0 emotion-sound update):
-//                 a sound exists ONLY for emotions with an assigned
-//                 effect (currently exactly one: the angry face). The
-//                 effect starts when the emotion becomes the displayed
-//                 face, repeats at angrySoundRepeatMs while it stays
-//                 displayed, and is cancelled the tick the displayed
-//                 emotion changes. Touch itself never sounds — a touch
-//                 reaction is silent unless it displays a sounding
-//                 emotion. Idle is silent; nothing continuous, nothing
-//                 per animation frame.
+//   Sound       — emotion-state-driven (0.7.0 update, 0.7.1 extension):
+//                 sound exists ONLY for emotions with an assigned effect.
+//                 The assigned set (verified against the 25 wire names):
+//                 smile+laugh -> HAPPY, love -> LOVE, stars -> WOW,
+//                 angry -> ANGRY, sleepy -> SLEEPY, sneeze -> SURPRISED.
+//                 Every other expression — including the resting face —
+//                 is completely silent. The effect starts when the
+//                 emotion becomes the displayed face and is cancelled
+//                 the tick the displayed emotion changes. ONLY the
+//                 angry face REPEATS (angrySoundRepeatMs); every other
+//                 mood sound is a single expressive cycle per entry.
+//                 Touch itself never sounds — a touch reaction is
+//                 silent unless it displays a sounding emotion. Idle
+//                 is silent; nothing continuous, nothing per animation
+//                 frame.
 //
 // All timings live in MoodConfig (single documented table, host-
 // tested, clamped by normalization) — no magic numbers elsewhere.
@@ -80,9 +85,12 @@ namespace facepack {
 constexpr uint8_t MOOD_EXPRESSION_COUNT = 25;
 constexpr uint8_t MOOD_EXPR_DEFAULT = 0;   // "default"
 constexpr uint8_t MOOD_EXPR_SMILE = 1;     // "smile"
+constexpr uint8_t MOOD_EXPR_LAUGH = 2;     // "laugh"
 constexpr uint8_t MOOD_EXPR_LOVE = 3;      // "love"
+constexpr uint8_t MOOD_EXPR_STARS = 5;     // "stars" (the wow face)
 constexpr uint8_t MOOD_EXPR_ANGRY = 6;     // "angry"
 constexpr uint8_t MOOD_EXPR_SLEEPY = 8;    // "sleepy"
+constexpr uint8_t MOOD_EXPR_SNEEZE = 14;   // "sneeze" (the surprised face)
 
 // Hard watchdog cap: a transient may never outlive its scheduled
 // duration by more than this (the scheduler tick granularity is one
@@ -101,26 +109,33 @@ enum class MoodTransient : uint8_t {
 };
 enum class MoodSound : uint8_t {
   NONE = 0,
-  HAPPY,   // short cute chirp (happy family)
-  LOVE,    // warm little arpeggio
-  ANGRY,   // short low growl burst ("ghar-ghar")
-  SOFT,    // soft low hum (sleepy/sad family)
-  BLIP     // neutral blip (everything else)
+  HAPPY,   // light, quick, playful growl pulses (smile / laugh)
+  LOVE,    // soft, slow, gentle growl pulses (love)
+  ANGRY,   // short low growl burst ("ghar-ghar"), the ONLY repeating one
+  WOW,     // one smooth crescendo-decrescendo cycle (stars)
+  SURPRISED,  // sudden start, gradual fade (sneeze)
+  SLEEPY,  // very soft, slow, low-frequency hum (sleepy)
+  SOFT,    // reserved legacy member: no expression maps to it (silent)
+  BLIP     // reserved legacy member: no expression maps to it (silent)
 };
 
 // One tone of a mood sound effect. Tiny own struct so this module
 // stays independent of the audio HAL; the shell adapter converts to
-// hal::TuneNote (same fields).
+// hal::TuneNote (same fields). `level` is the per-note intensity
+// (duty-depth share 1..100; 100 = full historical drive) — it shapes
+// soft/strong growls without touching the global volume setting.
 struct MoodNote {
   uint16_t hz;  // 0 = silent pause
   uint16_t ms;  // window length
+  uint8_t level = 100;
 };
 
 // Sound effect tables (finite, short, one-shot). Guaranteed by tests:
 // every mood sound has 1..MOOD_SOUND_MAX_NOTES notes, total length
 // <= MOOD_SOUND_MAX_MS and each hz within the AudioOutput range.
-constexpr uint8_t MOOD_SOUND_MAX_NOTES = 3;
-constexpr uint32_t MOOD_SOUND_MAX_MS = 300;
+// 0.7.1: widened for the wow envelope (5 expressive stages + breaths).
+constexpr uint8_t MOOD_SOUND_MAX_NOTES = 8;
+constexpr uint32_t MOOD_SOUND_MAX_MS = 900;
 
 // Touch-reaction pool: every approved expression except the resting
 // "default" face (a reaction must be visible). Reaction and autonomous
@@ -166,12 +181,13 @@ struct MoodConfig {
   // One short growl when the angry mood first kicks in (idle stays
   // silent otherwise; reaction sounds always fire).
   bool soundOnAngryEntry = true;
-  // 0.7.0 emotion-sound update: repetition interval of an emotion
-  // sound cycle. While a displayed emotion has an assigned sound
-  // (currently ONLY the angry face), its short growl burst repeats at
-  // this interval until the displayed emotion changes; the floor is
-  // the buzzer-cooldown guard (no excessive repetition), and the
-  // burst itself stays a finite <= MOOD_SOUND_MAX_MS one-shot.
+  // 0.7.0/0.7.1 emotion-sound update: repetition interval of the
+  // ANGRY sound cycle. While the angry face is displayed, its short
+  // growl burst repeats at this interval until the displayed emotion
+  // changes; the floor is the buzzer-cooldown guard (no excessive
+  // repetition), and the burst itself stays a finite
+  // <= MOOD_SOUND_MAX_MS one-shot. Every OTHER mood sound is a single
+  // expressive cycle per displayed-entry (see moodSoundRepeatMs).
   uint32_t angrySoundRepeatMs = 1800;
 
   // Returns a repaired copy: min<=max windows swapped where needed,
@@ -200,16 +216,26 @@ class MoodSoundHook {
   virtual void cancel(uint32_t now) { (void)now; }
 };
 
-// Sound assignment per approved expression (0.7.0 emotion-driven
+// Sound assignment per approved expression (0.7.1 emotion-driven
 // policy): ONLY emotions with an assigned effect sound; every other
-// expression — including the resting face and every touch reaction to
-// it — is completely silent. Currently exactly one emotion has a
-// sound: the angry face (MOOD_EXPR_ANGRY), the repeating low growl.
+// expression — including the resting face — is completely silent.
+// Assigned set (verified wire names): smile + laugh -> HAPPY,
+// love -> LOVE, stars -> WOW, angry -> ANGRY, sleepy -> SLEEPY,
+// sneeze -> SURPRISED. Touch alone can therefore never produce a
+// buzzer sound: a touch that reacts to a silent emotion stays silent,
+// and a touch that displays a sounding emotion starts that emotion's
+// own sound cycle (never a touch-triggered effect).
 MoodSound moodSoundForExpression(uint8_t idx);
 
 // Finite one-shot effect table for a mood sound (count >= 1 for every
 // sound != NONE; never returns null when *count > 0).
 const MoodNote* moodSoundTune(MoodSound s, uint8_t* count);
+
+// Repetition policy per mood sound (0.7.1): the ANGRY growl repeats
+// at MoodConfig::angrySoundRepeatMs while the face stays displayed;
+// every other mood effect is a SINGLE expressive cycle per entry
+// (returns 0 = one-shot, never re-armed while the face stays).
+uint32_t moodSoundRepeatMs(MoodSound s, const MoodConfig& cfg);
 
 class MoodEngine {
  public:
@@ -315,6 +341,7 @@ class MoodEngine {
   // authority — nothing else calls the hook).
   bool soundActive_ = false;     // a sounding emotion is displayed
   MoodSound soundKind_ = MoodSound::NONE;
+  uint32_t soundRepeatMs_ = 0;   // active cycle's repeat interval (0 = one-shot)
   uint32_t nextSoundAt_ = 0;     // next repetition (burst start + interval)
   uint32_t fbState_ = 1;         // fallback xorshift state (nonzero)
 };

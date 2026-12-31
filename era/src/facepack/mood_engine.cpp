@@ -33,15 +33,60 @@ constexpr uint32_t MS_PERCENT = 100;
 
 // Sound effect tables (short, finite, one-shot; idle never sounds).
 // hz 0 is a silent pause inside a burst (the TuneSequencer advances
-// through it without driving the pin).
+// through it without driving the pin). `level` (1..100) is the per-
+// note duty-depth intensity — soft whisper vs strong drive — applied
+// per tone without ever touching the global volume setting.
 //
-// 0.7.0 emotion-sound update: the angry effect is the ONLY emotion
-// sound. It is a short, cute, LOW-pitched "Grrr... Grrr..." pair —
-// two tiny growls (117 Hz -> 98 Hz) separated by a pause — repeated
-// at MoodConfig::angrySoundRepeatMs while the angry face is displayed
+// 0.7.0 emotion-sound update: every pattern is a cute, LOW-pitched
+// "Ghar Ghar" vocal expression (growl pulses + breaths in the ~70-190
+// Hz band) — NO beeps, no notification tones, no melodies.
+//
+// ANGRY (hardware-confirmed, preserved EXACTLY): two tiny growls
+// (117 Hz -> 98 Hz) separated by a pause, repeated at
+// MoodConfig::angrySoundRepeatMs while the angry face is displayed
 // (the repetition lives in the engine's sound cycle, never here; the
 // table stays a finite one-shot burst so nothing can drone).
 const MoodNote TUNE_ANGRY[] = {{117, 90}, {0, 80}, {98, 110}};
+
+// WOW ("stars" face): ONE smooth expressive cycle per entry —
+// soft -> stronger -> strongest -> softer -> silent. The intensity
+// arc is carried by BOTH the duty-depth levels and the frequency
+// rise/fall inside the low growl band; short breath pauses between
+// the stages keep it vocal, never a continuous tone.
+const MoodNote TUNE_WOW[] = {
+    {110, 110, 22},  // very soft start (whisper drive)
+    {0, 50},         // breath
+    {130, 130, 42},  // growing
+    {0, 60},         // breath
+    {150, 150, 78},  // strongest point of the arc
+    {0, 60},         // breath
+    {125, 140, 38},  // softening
+    {90, 120, 16},   // fading whisper, then silence
+};
+
+// HAPPY ("smile" / "laugh"): light, quick, playful pulses — three
+// short bouncy growls with a small rise-and-settle wiggle.
+const MoodNote TUNE_HAPPY[] = {
+    {160, 45, 60}, {0, 40}, {175, 40, 70}, {0, 45}, {150, 60, 60},
+};
+
+// LOVE ("love"): soft, slow, gentle pulses — two long, warm, quiet
+// low growls with a generous pause between them.
+const MoodNote TUNE_LOVE[] = {
+    {95, 100, 35}, {0, 150}, {85, 130, 30},
+};
+
+// SURPRISED ("sneeze"): a short expressive burst that starts suddenly
+// (loudest note first) and gradually fades away.
+const MoodNote TUNE_SURPRISED[] = {
+    {190, 70, 90}, {0, 50}, {150, 70, 55}, {0, 60}, {110, 90, 28},
+};
+
+// SLEEPY ("sleepy"): very soft, slow, low-frequency growl — the
+// quietest pattern of the set, drifting even lower as it ends.
+const MoodNote TUNE_SLEEPY[] = {
+    {78, 150, 24}, {0, 130}, {70, 170, 18},
+};
 
 }  // namespace
 
@@ -88,16 +133,34 @@ MoodConfig MoodConfig::normalized(const MoodConfig& c) {
   return out;
 }
 
-// 0.7.0 emotion-driven sound policy: the sound depends ONLY on the
-// displayed emotion. Exactly one emotion has an assigned effect (the
-// angry face -> MoodSound::ANGRY, the repeating low growl); every
-// other expression — resting face, touch reactions, autonomous peeks,
-// serial previews — is completely silent. Touch alone can therefore
-// never produce a buzzer sound: a touch that reacts to a silent
-// emotion stays silent, and a touch that lands on the angry face
-// simply starts that emotion's own sound cycle.
+// 0.7.1 emotion-driven sound policy: the sound depends ONLY on the
+// displayed emotion. The assigned set (verified against the 25 wire
+// names in dasai_mochi_data.cpp — nothing guessed): smile + laugh ->
+// HAPPY, love -> LOVE, stars -> WOW, angry -> ANGRY, sleepy ->
+// SLEEPY, sneeze -> SURPRISED. Every other expression — resting face,
+// touch reactions, autonomous peeks, serial previews of those faces —
+// is completely silent. Touch alone can therefore never produce a
+// buzzer sound: a touch that reacts to a silent emotion stays silent,
+// and a touch that lands on a sounding emotion simply starts that
+// emotion's own sound cycle.
 MoodSound moodSoundForExpression(uint8_t idx) {
-  return (idx == MOOD_EXPR_ANGRY) ? MoodSound::ANGRY : MoodSound::NONE;
+  switch (idx) {
+    case MOOD_EXPR_SMILE:    // "smile"
+    case MOOD_EXPR_LAUGH:    // "laugh"
+      return MoodSound::HAPPY;
+    case MOOD_EXPR_LOVE:     // "love"
+      return MoodSound::LOVE;
+    case MOOD_EXPR_STARS:    // "stars" (the wow face)
+      return MoodSound::WOW;
+    case MOOD_EXPR_ANGRY:    // "angry"
+      return MoodSound::ANGRY;
+    case MOOD_EXPR_SLEEPY:   // "sleepy"
+      return MoodSound::SLEEPY;
+    case MOOD_EXPR_SNEEZE:   // "sneeze" (the surprised face)
+      return MoodSound::SURPRISED;
+    default:
+      return MoodSound::NONE;  // the other 18 expressions stay silent
+  }
 }
 
 const MoodNote* moodSoundTune(MoodSound s, uint8_t* count) {
@@ -106,17 +169,39 @@ const MoodNote* moodSoundTune(MoodSound s, uint8_t* count) {
     case MoodSound::ANGRY:
       if (count != nullptr) *count = 3;
       return TUNE_ANGRY;
+    case MoodSound::WOW:
+      if (count != nullptr) *count = 8;
+      return TUNE_WOW;
     case MoodSound::HAPPY:
+      if (count != nullptr) *count = 5;
+      return TUNE_HAPPY;
     case MoodSound::LOVE:
+      if (count != nullptr) *count = 3;
+      return TUNE_LOVE;
+    case MoodSound::SURPRISED:
+      if (count != nullptr) *count = 5;
+      return TUNE_SURPRISED;
+    case MoodSound::SLEEPY:
+      if (count != nullptr) *count = 3;
+      return TUNE_SLEEPY;
     case MoodSound::SOFT:
     case MoodSound::BLIP:
     case MoodSound::NONE:
     default:
-      // 0.7.0 policy: silent emotions have NO effect table. The enum
-      // members stay for wire/config compatibility; nothing maps to
-      // them anymore and no tune exists for them.
+      // Reserved legacy members and the idle state have NO effect
+      // table: nothing maps to them and no tune exists for them.
       return nullptr;
   }
+}
+
+// Repetition policy (0.7.1): ONLY the angry growl repeats while its
+// face stays displayed (the owner-confirmed behavior, preserved);
+// every other mood effect is a single expressive cycle per entry —
+// "one smooth cycle" (wow) and friends — so a long-displayed silent-
+// after-one-cycle mood never drones. The angry interval keeps its
+// buzzer-cooldown floor via MoodConfig::normalized().
+uint32_t moodSoundRepeatMs(MoodSound s, const MoodConfig& cfg) {
+  return (s == MoodSound::ANGRY) ? cfg.angrySoundRepeatMs : 0;
 }
 
 // ---------------- internals ----------------
@@ -243,6 +328,7 @@ void MoodEngine::begin(uint32_t now, uint8_t restingIndex) {
   // Fresh boot = silent until an emotion with a sound is displayed.
   soundActive_ = false;
   soundKind_ = MoodSound::NONE;
+  soundRepeatMs_ = 0;
   nextSoundAt_ = 0;
 }
 
@@ -372,32 +458,42 @@ void MoodEngine::tick(uint32_t now) {
   serviceEmotionSound_(now);
 }
 
-// The single sound authority of the mood engine (0.7.0): the buzzer
-// follows the DISPLAYED emotion, never the event that changed it.
-//   - an emotion with an assigned sound (today only the angry face)
-//     starts its cycle on the first tick it is displayed: one short
-//     burst now, the next burst exactly angrySoundRepeatMs later;
-//   - the burst repeats at that interval while the emotion STAYS
-//     displayed — never per frame, never per loop iteration (the
-//     interval guard), never overlapping (one burst is far shorter
-//     than the interval and the hook is a single-slot sequencer);
-//   - the tick the displayed emotion changes, the pending schedule is
-//     cancelled immediately (hook cancel; no further repetitions); a
-//     later re-entry starts a FRESH cycle.
+// The single sound authority of the mood engine (0.7.0/0.7.1): the
+// buzzer follows the DISPLAYED emotion, never the event that changed
+// it.
+//   - an emotion with an assigned sound starts its cycle on the first
+//     tick it is displayed: one burst now; the ANGRY burst then
+//     repeats exactly angrySoundRepeatMs later while that face stays
+//     displayed (never per frame, never per loop iteration — the
+//     interval guard), and every OTHER mood sound is a single
+//     expressive cycle that is never re-armed while the face stays;
+//   - the tick the displayed emotion changes, the previous mood's
+//     pending sound is cancelled immediately (hook cancel; a switch
+//     between two sounding moods cancels the old cycle before the
+//     new one starts — the single-slot sequencer can never stack or
+//     overlap two mood bursts), and a later re-entry starts a FRESH
+//     cycle.
 void MoodEngine::serviceEmotionSound_(uint32_t now) {
   const MoodSound s = moodSoundForExpression(currentExpression());
   if (hook_ != nullptr && s != MoodSound::NONE && cfg_.soundOnAngryEntry) {
     if (!soundActive_ || soundKind_ != s) {
       // Fresh cycle: the emotion just became the displayed face (or
-      // its sound changed). One burst now, then the interval.
+      // its sound changed). Kill any previous mood's pending schedule
+      // first, then play this emotion's own burst.
+      if (soundActive_) hook_->cancel(now);
       soundActive_ = true;
       soundKind_ = s;
+      soundRepeatMs_ = moodSoundRepeatMs(s, cfg_);
       hook_->play(s, now);
-      nextSoundAt_ = now + cfg_.angrySoundRepeatMs;
-    } else if ((int32_t)(now - nextSoundAt_) >= 0) {
-      // Controlled repetition while the same emotion stays displayed.
+      nextSoundAt_ =
+          (soundRepeatMs_ == 0) ? 0 : now + soundRepeatMs_;
+    } else if (soundRepeatMs_ != 0 &&
+               (int32_t)(now - nextSoundAt_) >= 0) {
+      // Controlled repetition while the same emotion stays displayed
+      // (ANGRY only — one-shot moods have soundRepeatMs_ == 0 and
+      // never enter this branch).
       hook_->play(s, now);
-      nextSoundAt_ = now + cfg_.angrySoundRepeatMs;
+      nextSoundAt_ = now + soundRepeatMs_;
     }
   } else if (soundActive_) {
     // The sounding emotion ended (reaction expired, another emotion
@@ -405,6 +501,7 @@ void MoodEngine::serviceEmotionSound_(uint32_t now) {
     // drops its pending burst notes; nothing is scheduled further.
     soundActive_ = false;
     soundKind_ = MoodSound::NONE;
+    soundRepeatMs_ = 0;
     nextSoundAt_ = 0;
     hook_->cancel(now);
   }
