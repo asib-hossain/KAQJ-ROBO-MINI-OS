@@ -40,6 +40,7 @@
 
 #include <stdint.h>
 
+#include "hal/gyro_dizzy.h"
 #include "hal/input_hal.h"
 #include "os_core/menu_model.h"
 
@@ -186,6 +187,45 @@ NavAction decideAppGyroAction(hal::InputEvent gyroEv,
 // is the (already wake-gated) tilt event of that cycle.
 hal::InputEvent gateGyroForAppCycle(hal::InputEvent touchEv,
                                     hal::InputEvent gyroEv);
+
+// ---------------- 0.7.2 (Fix 6) Dizzy mood priority ----------------
+// The shell runs the gyro rotation-gesture classifier BESIDE the tilt
+// navigation engine (they classify different gestures from the same
+// samples — a slow menu tilt can never fire the rotation channel and
+// a vigorous rotation is motion-gated out of the tilt engine). This
+// pure decision maps the classifier's events onto the dizzy mood
+// override under the owner's priority order:
+//   1. startup and sleep/wake behavior,
+//   2. menu and application navigation,
+//   3. active Dizzy Mood,
+//   4. normal mood/expression sound.
+// Rules:
+//   - while the dizzy mood is active it ends IMMEDIATELY on sleep, on
+//     navigation away from the home face (menu/app opened), or when
+//     the gyro sensor is lost (fail-safe: a dead sensor can never
+//     leave the dizzy mood stuck) — priority 1/2 over 3. Its own
+//     END event (stable past the settle window) is the controlled
+//     release: cancel the sound, restore the previous/default mood.
+//   - a START only ENTERS the dizzy mood on the home face, awake,
+//     with the face pack enabled, gyro ready, outside the wake cycle
+//     and outside the startup boot window (the same window the
+//     navigation gate uses — power-on handling owns the gyro channel
+//     first). A START everywhere else is consumed (never queued, so a
+//     gesture can never fire late after navigating back home).
+//   - everything else is NONE (the active dizzy mood simply
+//     continues; an END without an active mood is a no-op).
+enum class DizzyMoodAction : uint8_t {
+  NONE = 0,
+  ENTER_DIZZY,  // the rotation gesture is confirmed on the home face
+  EXIT_DIZZY    // sleep/navigation/sensor-loss priority or controlled
+                // release after the settle window
+};
+DizzyMoodAction decideDizzyMoodAction(hal::GyroDizzyEvent ev,
+                                      bool dizzyActiveNow,
+                                      bool wokeThisPoll, bool sleeping,
+                                      bool onHomeScreen, bool packActive,
+                                      bool gyroReady,
+                                      uint32_t bootAgeMs = UINT32_MAX);
 
 // Menu row -> app-registry slot (the launch mapping, host-testable
 // so no menu row can ever silently route to a wrong/removed slot).

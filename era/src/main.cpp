@@ -63,6 +63,29 @@
 //                       Era always boots into and STAYS on the Dasai
 //                       Mochi face until the deliberate touch menu
 //                       hold or a deliberate post-window tilt.
+//   GYRO ROTATION (0.7.2 / Fix 6) = the Dizzy Mood gesture. A SECOND,
+//                       SEPARATE pure classifier (hal/gyro_dizzy,
+//                       fed beside the tilt engine on the same fresh
+//                       100 Hz frames) detects a SUSTAINED VIGOROUS
+//                       rotation / head-turning shake (rate well above
+//                       the nav motion gate, dwell-debounced, settle-
+//                       hysteresis released). A slow menu tilt can
+//                       never fire it, and a vigorous shake is
+//                       motion-gated out of the tilt engine — the two
+//                       channels never confuse each other. On the
+//                       home face (awake, pack on, outside the boot
+//                       window, os::decideDizzyMoodAction priority
+//                       decision) the confirmed gesture displays the
+//                       dizzy face (the pack's "glitch" expression —
+//                       no dedicated dizzy asset exists; nothing
+//                       invented/overwritten) with its own rotating-
+//                       style Grrr for as long as the dizzy condition
+//                       lasts; sleep, navigation away from HOME or a
+//                       lost sensor END it immediately (priority:
+//                       startup/sleep > navigation > Dizzy > normal
+//                       mood sound); when movement stops and the
+//                       robot settles, the previous/default mood
+//                       returns and its own sound behavior resumes.
 //
 // One gesture, one action (0.3.1): every screen transition arms the
 // GestureGate, which swallows the remainder of the entering press
@@ -304,6 +327,28 @@ void handleInput(uint32_t now, hal::InputEvent ev, hal::InputEvent gyroEv) {
   }
 }
 
+// ---------------- Fix 6: Dizzy Mood service ----------------
+// Runs once per loop iteration AFTER input routing (so a navigation
+// transition made THIS cycle is already reflected in shell.screen —
+// priority 2 over the dizzy mood) and BEFORE render (so the dizzy
+// face starts on the same frame the gesture confirmed). Pure decision
+// in os::decideDizzyMoodAction; the executor only applies its action.
+void serviceDizzyMood(uint32_t now, bool woke) {
+  const bool gyroReady = shell.gyro != nullptr && shell.gyro->ready();
+  const hal::GyroDizzyEvent dizzyEv =
+      gyroReady ? shell.gyro->takeDizzyEvent() : hal::GyroDizzyEvent::NONE;
+  const os::DizzyMoodAction action = os::decideDizzyMoodAction(
+      dizzyEv, facepack::dizzyActive(), woke,
+      shell.power->state() == os::PowerState::SLEEPING,
+      shell.screen == Screen::HOME, facepack::active(), gyroReady,
+      now - shell.bootDoneAt);
+  if (action == os::DizzyMoodAction::ENTER_DIZZY) {
+    facepack::enterDizzy(now);
+  } else if (action == os::DizzyMoodAction::EXIT_DIZZY) {
+    facepack::exitDizzy(now);
+  }
+}
+
 // ---------------- rendering ----------------
 // Refresh the WebsiteApp snapshot from the web layer (copy-out only;
 // cheap WiFi state reads, no radio traffic).
@@ -462,13 +507,17 @@ void loop() {
 
   // Audio housekeeping: finishes non-blocking beeps (duty 0 = silence).
   if (shell.audio != nullptr) shell.audio->tick(now);
-  // 0.6.0: advances the Pet Mood System's one-shot sound effects (the
+  // 0.6.0: advances the Pet Mood System's sound schedule (the
   // non-blocking note schedule started by facepack mood events).
-  // 0.7.0/0.7.1 emotion-sound policy: the mood sound follows the
-  // DISPLAYED emotion — only the assigned moods sound (angry repeated
-  // at a controlled interval; smile/laugh, love, stars, sleepy and
-  // sneeze play their single expressive cycle on entry), touch itself
-  // never plays anything, and every other emotion stays silent.
+  // 0.7.0/0.7.1/0.7.2 emotion-sound policy: the mood sound follows the
+  // DISPLAYED emotion — only the assigned moods sound, and (0.7.2
+  // Fix 6) each of them CONTINUOUSLY repeats its own low-band Grrr
+  // phrase while its face stays displayed (never per frame; the
+  // cycle interval always exceeds the burst), the dizzy mood sounds
+  // its rotating-style Grrr while the gyro override is active, touch
+  // itself never plays anything, and every other emotion stays
+  // silent. Non-mood audio (menu confirm, wake, boot, games, timer)
+  // is untouched.
   serviceMoodSound(now);
 
   // ---- 0.3.1 long-touch reaction (home face only) ----
@@ -503,6 +552,9 @@ void loop() {
   const uint32_t bootAgeMs = now - shell.bootDoneAt;
   handleInput(now, ev,
               os::gateGyroForNav(gyroEv, woke, gyroWakeAge, bootAgeMs));
+
+  // ---- Fix 6: gyroscope Dizzy Mood (priority-aware, see above) ----
+  serviceDizzyMood(now, woke);
 
   // ---- 0.3.1 one gesture, one action ----
   // A screen transition that happens MID-PRESS (classic HOLD into an

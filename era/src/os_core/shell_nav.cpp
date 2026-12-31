@@ -147,6 +147,38 @@ hal::InputEvent gateGyroForAppCycle(hal::InputEvent touchEv,
   return gyroEv;
 }
 
+DizzyMoodAction decideDizzyMoodAction(hal::GyroDizzyEvent ev,
+                                      bool dizzyActiveNow,
+                                      bool wokeThisPoll, bool sleeping,
+                                      bool onHomeScreen, bool packActive,
+                                      bool gyroReady, uint32_t bootAgeMs) {
+  if (dizzyActiveNow) {
+    // Priority 1/2 over the active dizzy mood: sleep, navigation away
+    // from the home face, or a lost gyro sensor (fail-safe) end it at
+    // once — a navigation event can never leave the dizzy mood stuck.
+    if (sleeping || !onHomeScreen || !gyroReady) return DizzyMoodAction::EXIT_DIZZY;
+    // The controlled release: the classifier reported the device
+    // stable past the settle window.
+    if (ev == hal::GyroDizzyEvent::END) return DizzyMoodAction::EXIT_DIZZY;
+    // Otherwise the dizzy mood simply continues (a START while active
+    // is not re-delivered by the classifier; ignore defensively).
+    return DizzyMoodAction::NONE;
+  }
+  // Not active: only a confirmed rotation gesture can enter, and only
+  // when the face (mood) layer actually owns the screen.
+  if (ev != hal::GyroDizzyEvent::START) return DizzyMoodAction::NONE;
+  if (sleeping || wokeThisPoll || !onHomeScreen || !packActive ||
+      !gyroReady) {
+    return DizzyMoodAction::NONE;  // priority 1/2: consumed, not queued
+  }
+  // Startup owns the gyro channel first (same window as the
+  // navigation gate): power-on handling motion is not a dizzy gesture.
+  if (bootAgeMs != UINT32_MAX && bootAgeMs < os::GYRO_BOOT_COOLDOWN_MS) {
+    return DizzyMoodAction::NONE;
+  }
+  return DizzyMoodAction::ENTER_DIZZY;
+}
+
 uint8_t menuAppSlot(MenuItem item) {
   switch (item) {
     case MenuItem::CLOCK: return 0;
