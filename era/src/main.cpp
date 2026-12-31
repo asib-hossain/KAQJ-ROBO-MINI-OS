@@ -101,6 +101,7 @@
 
 #include "apps/app_registry.h"
 #include "facepack/dasai_mochi.h"
+#include "facepack/eye_follow.h"
 #include "os_config/device_identity.h"
 #include "os_config/hardware_profile.h"
 #include "os_core/gesture_gate.h"
@@ -134,6 +135,42 @@ os::GestureGate gate;             // one gesture, one navigation action
 // Function/Menu by itself right after the face appears.
 uint32_t gyroWakeAtMs = 0;
 bool gyroHasWake = false;
+
+// ---------------- Phase 1A: cosmetic gyro eye-follow ----------------
+// The PURE facepack::EyeFollow mapper turns the roll angle of the
+// gyro driver's read-only last-sample copy into a ±2 pixel HOME-face
+// offset. Completely separate from gyro navigation: it shares zero
+// state with the tilt engine, emits no events (a pixel offset is its
+// only output) and never touches thresholds/debounce/cooldowns. The
+// eligibility gate implements the Phase 1A freeze contract — the
+// mapper is reset (offset 0) whenever the face is not the HOME face
+// of an awake device with a healthy gyro and an enabled, non-dizzy
+// pack: sleeping, menu/apps, dizzy override, gyro unavailable.
+// (The pack-error latch freezes the offset on the render side —
+// facepack::draw() paints the error pattern instead.) Runs once per
+// loop, before render, so the offset lands on the same frame.
+facepack::EyeFollow g_eyeFollow;
+void serviceEyeFollow(uint32_t now) {
+  const bool eligible = shell.screen == Screen::HOME &&
+                        shell.power->state() != os::PowerState::SLEEPING &&
+                        shell.gyro != nullptr && shell.gyro->ready() &&
+                        facepack::active() && !facepack::dizzyActive();
+  if (!eligible) {
+    g_eyeFollow.reset();
+    facepack::setEyeOffsetPx(0);
+    return;
+  }
+  hal::GyroSample s;
+  if (shell.gyro->lastSample(&s)) {
+    // The roll plane (ax, az) is complementary to the navigation
+    // plane (ay, az): a left/right lean moves ax while the nav angle
+    // stays near neutral, so the cosmetic channel cannot shadow the
+    // nav channel. Sign confirmation is HARDWARE-PENDING — the
+    // one-line correction is EyeFollowTune::invert.
+    g_eyeFollow.update(s.ax, s.az, now);
+  }
+  facepack::setEyeOffsetPx(g_eyeFollow.offsetPx());
+}
 
 // ---------------- audio feedback (non-blocking) ----------------
 // Short beeps ride startTone() + tick(); never block the loop and go
@@ -555,6 +592,13 @@ void loop() {
 
   // ---- Fix 6: gyroscope Dizzy Mood (priority-aware, see above) ----
   serviceDizzyMood(now, woke);
+
+  // ---- Phase 1A: cosmetic gyro eye-follow (HOME face only) ----
+  // After input routing + the dizzy service (so THIS cycle's screen
+  // transitions and dizzy state are already reflected in the
+  // eligibility gate) and before render (the offset lands on the
+  // same frame). Read-only gyro plumbing; no navigation interaction.
+  serviceEyeFollow(now);
 
   // ---- 0.3.1 one gesture, one action ----
   // A screen transition that happens MID-PRESS (classic HOLD into an
