@@ -227,9 +227,13 @@ void configure(bool enabled, uint8_t expressionIndex, uint32_t now) {
     g_mood.begin(now, g_index);
   } else if (changed) {
     // New resting selection: visible immediately (transient canceled);
-    // the new clip gets a clean supervisor slate.
+    // the new clip gets a clean supervisor slate. A dizzy override
+    // also ends here — a deliberate wire-side selection outranks the
+    // override (selection priority), and the new resting face must be
+    // visible at once.
     g_super = PackSupervisor::State{};
     g_lastError = PackError::NONE;
+    g_mood.exitDizzy(now);
     g_mood.setResting(g_index, now);
   } else {
     // Same selection re-applied (any unrelated settings save): never
@@ -281,6 +285,25 @@ bool preview(uint8_t idx, uint32_t now) {
 void returnToDefault(uint32_t now) {
   if (g_enabled) g_mood.returnToDefault(now);
 }
+
+// ---------------- 0.7.2 (Fix 6) dizzy override ----------------
+
+void enterDizzy(uint32_t now) {
+  if (g_enabled) g_mood.enterDizzy(now);
+  // The clip switch to the dizzy face happens in tick() (the render
+  // path ticks before draw), exactly like every other expression
+  // change; the engine's display-state sound cycle starts the DIZZY
+  // Grrr on that same tick.
+}
+
+void exitDizzy(uint32_t now) {
+  if (g_enabled) g_mood.exitDizzy(now);
+  // Idempotent when inactive or already cleared: the display-state
+  // authority on the next tick restores the persistent mood's own
+  // sound behavior (or silence).
+}
+
+bool dizzyActive() { return g_enabled && g_mood.dizzyActive(); }
 
 void expressionDisplayName(uint8_t idx, char* out, size_t cap) {
   if (out == nullptr || cap == 0) return;

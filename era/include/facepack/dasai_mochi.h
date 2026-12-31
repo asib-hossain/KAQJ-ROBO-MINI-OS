@@ -165,6 +165,18 @@ void onTouch(uint32_t now);
 bool preview(uint8_t idx, uint32_t now);
 void returnToDefault(uint32_t now);
 
+// ---- 0.7.2 (Fix 6) gyroscope Dizzy mood (shell-driven) ----
+// The shell's gyro rotation-gesture classifier
+// (os::decideDizzyMoodAction priority decision) calls these. While
+// active, the dizzy face (the pack's "glitch" expression, 17) is
+// displayed and its rotating-style Grrr repeats; when it ends, the
+// previous/default mood returns and its own sound behavior resumes.
+// No-ops when the pack is disabled. dizzyActive() reports whether the
+// override currently owns the face.
+void enterDizzy(uint32_t now);
+void exitDizzy(uint32_t now);
+bool dizzyActive();
+
 // Mood engine plumbing (call once at boot, before first configure()).
 // rng: randomness source (firmware passes the hardware RNG; null
 // selects the deterministic fallback). hook: receives short one-shot
