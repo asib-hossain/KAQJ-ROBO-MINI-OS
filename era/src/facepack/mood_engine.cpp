@@ -141,6 +141,18 @@ MoodConfig MoodConfig::normalized(const MoodConfig& c) {
     out.showMinMs = out.showMaxMs;
     out.showMaxMs = t;
   }
+  // Phase 1A glance windows: same min<=max repair as the other
+  // randomized windows above.
+  if (out.glanceMaxMs < out.glanceMinMs) {
+    const uint32_t t = out.glanceMinMs;
+    out.glanceMinMs = out.glanceMaxMs;
+    out.glanceMaxMs = t;
+  }
+  if (out.glanceShowMaxMs < out.glanceShowMinMs) {
+    const uint32_t t = out.glanceShowMinMs;
+    out.glanceShowMinMs = out.glanceShowMaxMs;
+    out.glanceShowMaxMs = t;
+  }
   // Sane floors/ceilings (fail-safe against nonsense build-time values).
   if (out.reactionMs < 400) out.reactionMs = 400;
   if (out.reactionMs > 10000) out.reactionMs = 10000;
@@ -149,6 +161,16 @@ MoodConfig MoodConfig::normalized(const MoodConfig& c) {
   if (out.showMinMs < 500) out.showMinMs = 500;
   if (out.showMaxMs > 10000) out.showMaxMs = 10000;
   if (out.showMaxMs < out.showMinMs) out.showMaxMs = out.showMinMs;
+  // Glance floors/ceilings: the interval must stay occasional (never
+  // a slideshow), the display window a quick subtle look.
+  if (out.glanceMinMs < 2000) out.glanceMinMs = 2000;
+  if (out.glanceMaxMs > 600000) out.glanceMaxMs = 600000;
+  if (out.glanceMaxMs < out.glanceMinMs) out.glanceMaxMs = out.glanceMinMs;
+  if (out.glanceShowMinMs < 300) out.glanceShowMinMs = 300;
+  if (out.glanceShowMaxMs > 3000) out.glanceShowMaxMs = 3000;
+  if (out.glanceShowMaxMs < out.glanceShowMinMs) {
+    out.glanceShowMaxMs = out.glanceShowMinMs;
+  }
   if (out.boredAfterMs < 1000) out.boredAfterMs = 1000;
   // Anger must always come after boredom (strictly later).
   if (out.angryAfterMs <= out.boredAfterMs) {
@@ -328,6 +350,7 @@ void MoodEngine::startTransient_(MoodTransient kind, uint8_t expr,
   uint32_t biggest = cfg_.reactionMs;
   if (cfg_.serialPreviewMs > biggest) biggest = cfg_.serialPreviewMs;
   if (cfg_.showMaxMs > biggest) biggest = cfg_.showMaxMs;
+  if (cfg_.glanceShowMaxMs > biggest) biggest = cfg_.glanceShowMaxMs;
   const uint32_t cap = biggest + MOOD_TRANSIENT_SLACK_MS;
   if (durationMs > cap) durationMs = cap;
   transient_ = kind;
@@ -343,7 +366,11 @@ void MoodEngine::endTransient_(uint32_t now) {
   // Back to the persistent mood: the displayed temporary expression is
   // dropped unconditionally (no completion callback can re-arm it).
   transient_ = MoodTransient::NONE;
-  scheduleNextPeek_(now, false);
+  scheduleNextPeek_(now, false);  // also re-arms the Phase 1A glance
+}
+
+void MoodEngine::scheduleNextGlance_(uint32_t now) {
+  nextGlanceAt_ = now + randRange_(cfg_.glanceMinMs, cfg_.glanceMaxMs);
 }
 
 void MoodEngine::scheduleNextPeek_(uint32_t now, bool firstBored) {
@@ -357,6 +384,7 @@ void MoodEngine::scheduleNextPeek_(uint32_t now, bool firstBored) {
   } else {
     nextPeekAt_ = now + randRange_(cfg_.autoMinMs, cfg_.autoMaxMs);
   }
+  scheduleNextGlance_(now);
 }
 
 void MoodEngine::recomputePhase_(uint32_t now) {
@@ -378,10 +406,14 @@ void MoodEngine::recomputePhase_(uint32_t now) {
     // its growl cycle; cfg_.soundOnAngryEntry gates it. No peeks while
     // angry; the next schedule only matters after a touch anyway.
     nextPeekAt_ = now + cfg_.angryAfterMs;
+    // Phase 1A: glances are equally suppressed while the angry mood
+    // owns the display; re-arm so none fires right after it ends.
+    scheduleNextGlance_(now);
   } else if (p == MoodPhase::BORED) {
     // ONE brief bored peek shortly after the 30 s threshold.
     nextPeekAt_ = now + randRange_(cfg_.boredFirstMinMs,
                                    cfg_.boredFirstMaxMs);
+    scheduleNextGlance_(now);
   }
 }
 
@@ -398,6 +430,7 @@ void MoodEngine::begin(uint32_t now, uint8_t restingIndex) {
   lastTouchMs_ = now;
   fbState_ = now ? now : 1;  // time-derived fallback seed (nonzero)
   nextPeekAt_ = now + randRange_(cfg_.autoMinMs, cfg_.autoMaxMs);
+  scheduleNextGlance_(now);
   // Fresh boot = silent until an emotion with a sound is displayed.
   soundActive_ = false;
   soundKind_ = MoodSound::NONE;
@@ -466,7 +499,6 @@ void MoodEngine::enterDizzy(uint32_t now) {
 }
 
 void MoodEngine::exitDizzy(uint32_t now) {
-  (void)now;
   if (!dizzyActive_) return;  // idempotent
   dizzyActive_ = false;
   // No transient is started here: currentExpression() falls back to
@@ -475,6 +507,10 @@ void MoodEngine::exitDizzy(uint32_t now) {
   // the same tick (cancel DIZZY, start the displayed mood's cycle or
   // stay silent). The transients the override had suppressed cannot
   // resurrect — they were dropped at entry.
+  // Phase 1A: the glance window is re-armed fresh — a window that
+  // elapsed (or went stale) under the override must never fire a
+  // glance right after the previous mood returns.
+  scheduleNextGlance_(now);
 }
 
 uint32_t MoodEngine::previewRemainMs(uint32_t now) const {
@@ -565,6 +601,9 @@ void MoodEngine::tick(uint32_t now) {
   // while the dizzy override owns the display (0.7.2 Fix 6: a peek
   // started under the override would be invisible and pop back after
   // it ends; autonomy resumes when the override clears).
+  // Phase 1A: idle glances share this exact eligibility gate — they
+  // are the subtlest tier of the same idle autonomy (never angry,
+  // never under the override, never while any transient plays).
   if (transient_ == MoodTransient::NONE && phase_ != MoodPhase::ANGRY &&
       !dizzyActive_) {
     if ((int32_t)(now - nextPeekAt_) >= 0) {
@@ -576,6 +615,36 @@ void MoodEngine::tick(uint32_t now) {
       startTransient_(MoodTransient::AUTO_PEEK, e, now, dur);
       // After this peek the NEXT one is scheduled by endTransient_ with
       // the (rare) repeat cadence — no back-to-back peeks are possible.
+      // Phase 1A: the glance is pushed out too — the two schedulers
+      // never stack in the same window (one transient per tick).
+      scheduleNextGlance_(now);
+    } else if ((int32_t)(now - nextGlanceAt_) >= 0) {
+      // Subtle idle glance: one of the verified look-left / look-right
+      // / look-down clips (MOOD_GLANCE_POOL). pickFromPool_ excludes
+      // the currently displayed expression (the resting face while
+      // idle) AND the last shown one, so a glance never repeats the
+      // face it replaces, never fires back-to-back with the same
+      // look, and always differs from the resting selection. All
+      // three pool members are silent expressions — the display-state
+      // sound authority below handles that automatically.
+      if (now - nextGlanceAt_ > cfg_.glanceMaxMs) {
+        // The whole window elapsed while the engine was INELIGIBLE
+        // (asleep, angry, under the dizzy override — anything that
+        // kept this branch from running): that glance was missed.
+        // Re-arm a fresh randomized window instead of firing a stale
+        // glance on the first idle tick (naturalness guard; wrap-safe
+        // unsigned difference, same convention as the rest of the
+        // engine's time math).
+        scheduleNextGlance_(now);
+      } else {
+        const uint8_t e =
+            pickFromPool_(MOOD_GLANCE_POOL, MOOD_GLANCE_POOL_COUNT);
+        const uint32_t dur =
+            randRange_(cfg_.glanceShowMinMs, cfg_.glanceShowMaxMs);
+        startTransient_(MoodTransient::GLANCE, e, now, dur);
+        // The NEXT glance is scheduled by endTransient_ when this one
+        // ends (glanceShow window) — no back-to-back glances possible.
+      }
     }
   }
 
