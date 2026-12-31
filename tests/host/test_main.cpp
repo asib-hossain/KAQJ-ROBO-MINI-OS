@@ -40,6 +40,7 @@ void run_era_web_tests();
 void run_website_app_tests();
 void run_facepack_tests();
 void run_mood_tests();
+void run_emotion_sound_tests();
 void run_face_062_tests();
 void run_single_engine_tests();
 
@@ -65,6 +66,7 @@ int main() {
   run_website_app_tests();
   run_facepack_tests();
   run_mood_tests();
+  run_emotion_sound_tests();
   run_face_062_tests();
   run_single_engine_tests();
   printf("\nhost tests: %d passed, %d failed\n", g_pass, g_fail);

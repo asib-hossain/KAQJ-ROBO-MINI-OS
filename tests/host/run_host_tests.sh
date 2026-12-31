@@ -45,6 +45,7 @@ tests/host/test_era_web.cpp
 tests/host/test_website_app.cpp
 tests/host/test_facepack.cpp
 tests/host/test_mood.cpp
+tests/host/test_emotion_sound.cpp
 tests/host/test_face_062.cpp
 tests/host/test_single_engine.cpp
 era/src/os_config/brand_config.cpp
