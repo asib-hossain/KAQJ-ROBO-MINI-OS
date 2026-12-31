@@ -41,6 +41,8 @@ GyroInput::GyroInput(const hw::HardwareProfile& profile)
 bool GyroInput::begin() {
   ready_ = false;
   gate_.reset();
+  dizzy_.reset();  // Fix 6: the rotation channel starts fresh per init
+  dizzyEv_ = GyroDizzyEvent::NONE;
   if (!p_.gyroPresent || p_.gyroDriver == nullptr ||
       strcmp(p_.gyroDriver, "mpu6050") != 0)
     return false;  // profile ships without a gyro — nothing to probe
@@ -188,6 +190,10 @@ InputEvent GyroInput::poll(uint32_t now) {
   }
   gate_.noteBusOk();
   gate_.noteFreshFrame(now);
+  // Fix 6: the same fresh frame feeds the separate rotation-gesture
+  // channel (pure classifier, one step per accepted sample). At most
+  // one START/END per frame; the shell takes it after poll().
+  dizzyEv_ = dizzy_.update(s, now);
   return engine_.update(s, now);  // exactly one engine step per new frame
 }
 
