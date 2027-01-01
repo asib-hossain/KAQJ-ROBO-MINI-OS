@@ -1,5 +1,5 @@
 // ============================================================
-// games_hub.cpp — touch-only games hub application
+// games_hub.cpp — games hub application
 // ============================================================
 #include "apps/games_hub.h"
 
@@ -11,39 +11,13 @@
 
 namespace os {
 
-namespace {
-
-// Distinct symbol tones for the memory game (A < B < C).
-constexpr uint32_t MEM_TONE_A = 784;   // G5
-constexpr uint32_t MEM_TONE_B = 988;   // B5
-constexpr uint32_t MEM_TONE_C = 1319;  // E6
-
-// Short non-blocking feedback melodies.
-const hal::TuneNote kStartNotes[] = {
-    {1175, 90}, {0, 40}, {1568, 140},
-};
-constexpr uint8_t kStartCount =
-    sizeof(kStartNotes) / sizeof(kStartNotes[0]);
-
-const hal::TuneNote kFinishNotes[] = {
-    {784, 120}, {0, 40}, {988, 120}, {0, 40}, {1319, 200},
-};
-constexpr uint8_t kFinishCount =
-    sizeof(kFinishNotes) / sizeof(kFinishNotes[0]);
-
-const char* const kGameNames[GamesHubApp::GAME_COUNT] = {
-    "Jump", "Reaction Test", "Tap Challenge", "Memory Sequence",
-};
-
-}  // namespace
-
 void GamesHubApp::begin() {
   screen_ = Screen::SELECT;
   selIdx_ = 0;
   exitRequested_ = false;
   pendingJumpTap_ = false;
   lastTick_ = 0;
-  tune_.stop();
+  tiltHave_ = false;
 }
 
 void GamesHubApp::beep(uint32_t hz, uint32_t ms, uint32_t now) {
@@ -53,15 +27,10 @@ void GamesHubApp::beep(uint32_t hz, uint32_t ms, uint32_t now) {
   }
 }
 
-void GamesHubApp::tickTune(uint32_t now) {
-  if (audio_ != nullptr) tune_.tick(now, *audio_);
-}
-
 void GamesHubApp::backToSelect(uint32_t now) {
   (void)now;
   screen_ = Screen::SELECT;
-  tune_.stop();
-  if (audio_ != nullptr) audio_->silence();  // cut a sounding melody note
+  if (audio_ != nullptr) audio_->silence();  // cut a sounding cue
 }
 
 void GamesHubApp::openGame(uint32_t now) {
@@ -76,14 +45,13 @@ void GamesHubApp::openGame(uint32_t now) {
       screen_ = Screen::REACTION;
       reaction_.reset(now);
       break;
-    case GamesHubApp::IDX_TAPCH:
-      screen_ = Screen::TAPCH;
-      tap_.reset(now);
+    case GamesHubApp::IDX_GYRO:
+      screen_ = Screen::GYRO;
+      gyro_.reset();
+      lastTick_ = 0;
       break;
-    case GamesHubApp::IDX_MEMORY:
-      screen_ = Screen::MEMORY;
-      memory_.reset(now);
-      break;
+    default:
+      return;  // unreachable (selIdx_ < GAME_COUNT) — no accidental open
   }
   // Launching a game is a meaningful selection: short confirm tone
   // (gated by the Game sfx setting).
@@ -127,57 +95,50 @@ void GamesHubApp::update(uint32_t now, hal::InputEvent ev) {
           beep(1319, 90, now);  // clean catch: high blip
         }
       }
+      // LONG_HOLD exits from the result screen (round no longer
+      // active) — the same exit route as before the result-window
+      // update.
       if (ev == hal::InputEvent::LONG_HOLD && !after.roundActive) {
         backToSelect(now);
+        break;
       }
-      break;
-    }
-
-    case Screen::TAPCH: {
-      const TapState before = tap_.state();
-      tap_.update(now, ev);
-      const TapState& after = tap_.state();
-      if (after.running && !before.running) {
-        if (gameSounds_ && audio_ != nullptr && audio_->present()) {
-          tune_.play(kStartNotes, kStartCount);
-        }
-      } else if (after.finished && !before.finished) {
-        if (gameSounds_ && audio_ != nullptr && audio_->present()) {
-          tune_.play(kFinishNotes, kFinishCount);
-        }
-      }
-      if (ev == hal::InputEvent::LONG_HOLD && !after.running) {
+      // Owner update — result display duration: hold the final
+      // reaction time / result on screen for RESULT_DISPLAY_MS (named
+      // constant in the pure logic), then return to the hub select
+      // screen automatically. Timestamp-driven: no delay(), no
+      // blocking; a TAP after the logic's input guard restarts early.
+      if (after.finished &&
+          (int32_t)(now - reaction_.finishedAt()) >=
+              (int32_t)ReactionLogic::RESULT_DISPLAY_MS) {
         backToSelect(now);
       }
       break;
     }
 
-    case Screen::MEMORY: {
-      const uint8_t prevShowIdx = memory_.state().showIndex;
-      const bool prevShowing = memory_.state().showing;
-      const bool prevFinished = memory_.state().finished;
-      const uint8_t prevInputIdx = memory_.state().inputIndex;
-      memory_.update(now, ev);
-      const MemoryState& st = memory_.state();
-
-      // Playback: tone for every symbol shown.
-      if (st.showing) {
-        if (!prevShowing || st.showIndex != prevShowIdx) {
-          const MemSymbol sym = memory_.currentSymbol();
-          const uint32_t hz = sym == MemSymbol::A   ? MEM_TONE_A
-                              : sym == MemSymbol::B ? MEM_TONE_B
-                                                    : MEM_TONE_C;
-          beep(hz, 120, now);
-        }
-      } else if (st.inputPhase && st.inputIndex > prevInputIdx) {
-        beep(1568, 70, now);  // correct: short high blip
-      } else if (st.finished && !prevFinished) {
-        beep(220, 260, now);  // wrong: low buzz
-      }
-      // LONG_HOLD is symbol C during the input phase — the exit route
-      // from inside an active round is finishing (or losing) first.
-      if (ev == hal::InputEvent::LONG_HOLD && !st.inputPhase) {
+    case Screen::GYRO: {
+      // Gyro Game (owner update): TAP = start / pause / resume /
+      // restart; LONG_HOLD = the same in-game exit route as Jump.
+      // Steering arrives through feedTilt (the shell pushes the gyro
+      // driver's last accepted raw accel frame once per loop — a
+      // read-only copy, no new I2C traffic). This screen never
+      // receives gyro UP/DOWN events (acceptsGyroNav() is false
+      // in-game), so tilt navigation cannot interfere with gameplay.
+      if (ev == hal::InputEvent::LONG_HOLD) {
         backToSelect(now);
+        break;
+      }
+      const GyroGameState before = gyro_.state();
+      if (ev == hal::InputEvent::TAP) {
+        gyro_.onTap(now);
+      }
+      if (gyro_.state().running && tiltHave_) {
+        gyro_.tick(now, tiltAx_, tiltAy_, tiltAz_);
+      }
+      const GyroGameState& after = gyro_.state();
+      if (after.score > before.score) {
+        beep(1568, 60, now);  // collect: short high blip
+      } else if (after.gameOver && !before.gameOver) {
+        beep(220, 260, now);  // game over: low buzz
       }
       break;
     }
@@ -199,8 +160,6 @@ void GamesHubApp::update(uint32_t now, hal::InputEvent ev) {
       break;
     }
   }
-
-  tickTune(now);
 }
 
 void GamesHubApp::draw(Adafruit_GFX& gfx) {
@@ -216,7 +175,7 @@ void GamesHubApp::draw(Adafruit_GFX& gfx) {
     case Screen::SELECT: {
       ui::ListViewRow rows[GAME_COUNT];
       for (uint8_t i = 0; i < GAME_COUNT; i++) {
-        rows[i].label = kGameNames[i];
+        rows[i].label = GAME_NAMES[i];
         rows[i].value = nullptr;
       }
       ui::drawListView(gfx, (uint8_t)w, (uint8_t)h, "Games", rows,
@@ -268,89 +227,63 @@ void GamesHubApp::draw(Adafruit_GFX& gfx) {
       break;
     }
 
-    case Screen::TAPCH: {
-      const TapState& s = tap_.state();
-      if (s.ready) {
-        gfx.setCursor(8, 8);
-        gfx.print("Tap Challenge");
-        gfx.setCursor(20, 24);
-        gfx.print("10s tap sprint");
-        gfx.setCursor(16, 40);
+    case Screen::GYRO: {
+      const GyroGameState& s = gyro_.state();
+      if (!s.started) {
+        // Title / ready screen: touch starts the game.
+        gfx.setCursor(28, 4);
+        gfx.print("Gyro Game");
+        gfx.setCursor(2, 18);
+        gfx.print("tilt: steer the box");
+        gfx.setCursor(2, 30);
+        gfx.print("catch dots");
+        gfx.setCursor(2, 40);
+        gfx.print("dodge blocks");
+        gfx.setCursor(16, h - 8);
         gfx.print("tap to start");
-        gfx.setCursor(4, h - 8);
-        gfx.print("tap fast - holds count 0");
-      } else if (s.running) {
-        snprintf(line, sizeof(line), "taps: %u", (unsigned)s.taps);
-        gfx.setTextSize(2);
-        gfx.setCursor(20, 12);
+      } else if (s.gameOver) {
+        snprintf(line, sizeof(line), "GAME OVER  score %u",
+                 (unsigned)s.score);
+        gfx.setCursor(4, 14);
         gfx.print(line);
-        gfx.setTextSize(1);
-        // Remaining-time bar.
-        const int bw = w - 16;
-        gfx.drawRect(8, 38, bw, 5, 1);
-        const int fill =
-            (int)((uint64_t)bw * s.remainingMs / TapLogic::DURATION_MS);
-        if (fill > 0) gfx.fillRect(8, 38, fill, 5, 1);
-        gfx.setCursor(4, h - 8);
-        gfx.print("tap tap tap!");
-      } else if (s.finished) {
-        snprintf(line, sizeof(line), "score: %u", (unsigned)s.taps);
-        gfx.setTextSize(2);
-        int16_t x1, y1;
-        uint16_t tw, th;
-        gfx.getTextBounds(line, 0, 0, &x1, &y1, &tw, &th);
-        gfx.setCursor((w - tw) / 2, 14);
-        gfx.print(line);
-        gfx.setTextSize(1);
-        gfx.setCursor(16, 40);
-        gfx.print("time is up!");
-        gfx.setCursor(4, h - 8);
-        gfx.print("tap: replay  hold: exit");
-      }
-      break;
-    }
-
-    case Screen::MEMORY: {
-      const MemoryState& s = memory_.state();
-      // Header: level + progress dots.
-      snprintf(line, sizeof(line), "L%u  %u/%u", (unsigned)s.level,
-               (unsigned)s.inputIndex, (unsigned)s.seqLen);
-      gfx.setCursor(2, 2);
-      gfx.print(line);
-
-      if (s.showing) {
-        const MemSymbol sym = memory_.currentSymbol();
-        // Symbol shapes: A = circle, B = square, C = diamond.
-        const int cx = w / 2;
-        const int cy = 34;
-        if (sym == MemSymbol::A) {
-          gfx.fillCircle(cx, cy, 10, 1);
-        } else if (sym == MemSymbol::B) {
-          gfx.fillRect(cx - 10, cy - 10, 20, 20, 1);
-        } else {
-          gfx.fillTriangle(cx, cy - 11, cx - 11, cy + 9, cx + 11, cy + 9, 1);
-        }
-        gfx.setCursor(4, h - 8);
-        gfx.print("watch!");
-      } else if (s.inputPhase) {
-        gfx.setCursor(30, 20);
-        gfx.print("repeat it!");
-        gfx.setCursor(4, h - 8);
-        gfx.print("A=tap B=hold C=long");
-      } else if (s.finished) {
-        gfx.setCursor(28, 12);
-        gfx.print("WRONG!");
-        snprintf(line, sizeof(line), "missed: %c",
-                 s.missed == MemSymbol::A ? 'A'
-                 : s.missed == MemSymbol::B ? 'B'
-                                            : 'C');
-        gfx.setCursor(28, 26);
-        gfx.print(line);
-        snprintf(line, sizeof(line), "score: %u", (unsigned)s.score);
-        gfx.setCursor(28, 38);
+        snprintf(line, sizeof(line), "level %u", (unsigned)s.level);
+        gfx.setCursor(36, 30);
         gfx.print(line);
         gfx.setCursor(4, h - 8);
         gfx.print("tap: again  hold: exit");
+      } else if (s.paused) {
+        gfx.setCursor(34, 16);
+        gfx.print("PAUSED");
+        gfx.setCursor(16, 32);
+        gfx.print("tap to resume");
+        gfx.setCursor(4, h - 8);
+        gfx.print("hold: exit");
+      } else {
+        // HUD: score + level (game progress) above the playfield line.
+        snprintf(line, sizeof(line), "score %u  Lv %u", (unsigned)s.score,
+                 (unsigned)s.level);
+        gfx.setCursor(2, 0);
+        gfx.print(line);
+        gfx.drawFastHLine(0, GyroGameLogic::HUD_H, GyroGameLogic::WIDTH, 1);
+        const GyroEntity* es = gyro_.entities();
+        for (uint8_t i = 0; i < GyroGameLogic::MAX_ENTITIES; i++) {
+          if (!es[i].active) continue;
+          const int ex = (int)es[i].x;
+          const int ey = es[i].y;
+          if (es[i].item) {
+            // Items: round dots.
+            gfx.fillCircle(ex + GyroGameLogic::ENTITY_SIZE / 2,
+                           ey + GyroGameLogic::ENTITY_SIZE / 2, 2, 1);
+          } else {
+            // Obstacles: solid blocks.
+            gfx.fillRect(ex, ey, GyroGameLogic::ENTITY_SIZE,
+                         GyroGameLogic::ENTITY_SIZE, 1);
+          }
+        }
+        // Player: hollow box with a core dot (distinct from obstacles).
+        gfx.drawRect(s.playerX, s.playerY, GyroGameLogic::PLAYER_SIZE,
+                     GyroGameLogic::PLAYER_SIZE, 1);
+        gfx.fillRect(s.playerX + 2, s.playerY + 2, 2, 2, 1);
       }
       break;
     }
