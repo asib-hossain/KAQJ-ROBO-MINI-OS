@@ -460,45 +460,29 @@ void run_games_hub_tests() {
     os::GamesHubApp hub;
     hub.begin();
 
-    // Classic-mode press in the MENU: HOLD fires at 600 ms mid-press.
     CHECK(dec.feed(true, 1000) == InputEvent::PRESS);
     CHECK(dec.feed(true, 1600) == InputEvent::HOLD);
-    // Shell: menu item Games selected -> screen changes to APP ->
-    // pattern mode ON (next loop) -> mid-press transition arms the
-    // gate (the press is still physically down).
     dec.setPatternMode(true);
     gate.arm();
-    CHECK(dec.pressed());  // press in flight at the transition
+    CHECK(dec.pressed());
 
-    // The user keeps the finger down a little longer, then lifts.
     CHECK(dec.feed(true, 1800) == InputEvent::NONE);
-    CHECK(dec.feed(false, 1850) == InputEvent::NONE);  // debounce window
-    // Still armed through the release-debounce window (the release
-    // classification is about to fire).
+    CHECK(dec.feed(false, 1850) == InputEvent::NONE);
     CHECK(!gate.blocked(dec.pressed(), false));
-    // Release confirmed (pattern mode, duration 850 ms >= 600 ms):
-    // the SAME press re-classifies as MEDIUM_HOLD.
     CHECK(dec.feed(false, 1881) == InputEvent::MEDIUM_HOLD);
-    // The gate swallows that event and disarms (one gesture, one
-    // action): the shell delivers NONE to the hub.
     CHECK(gate.blocked(dec.pressed(), true));
     CHECK(!gate.armed());
-    // Before the fix this MEDIUM_HOLD launched Reaction Test (then
-    // game 0) instantly; with the gate the hub never sees it.
     hub.update(1881, InputEvent::NONE);
     CHECK(hub.inSelect());
     CHECK(hub.selectedGame() == os::GamesHubApp::IDX_JUMP);
 
-    // Release finished: the gate is open for the next press.
     CHECK(!gate.blocked(false, false));
-    // A brand-new tap now navigates the list normally.
     CHECK(dec.feed(true, 2500) == InputEvent::PRESS);
     CHECK(dec.feed(false, 2600) == InputEvent::NONE);
     CHECK(dec.feed(false, 2631) == InputEvent::TAP);
     CHECK(!gate.blocked(dec.pressed(), true));
     hub.update(2631, InputEvent::TAP);
     CHECK(hub.selectedGame() == os::GamesHubApp::IDX_REACTION);
-    // And an explicit MEDIUM_HOLD launches exactly the selected game.
     CHECK(dec.feed(true, 2700) == InputEvent::PRESS);
     CHECK(dec.feed(false, 3350) == InputEvent::NONE);
     CHECK(dec.feed(false, 3381) == InputEvent::MEDIUM_HOLD);
@@ -511,26 +495,20 @@ void run_games_hub_tests() {
     os::GestureGate g;
     CHECK(!g.blocked(false, false));  // disarmed by default
     g.arm();
-    // No event yet: nothing to swallow (returns false), but the gate
-    // STAYS armed while the press is in flight.
     CHECK(!g.blocked(true, false));
     CHECK(g.armed());
     CHECK(!g.blocked(true, false));
     CHECK(g.armed());
-    // The release classification arrives: swallow it and reopen.
     CHECK(g.blocked(true, true));
     CHECK(!g.armed());
-    CHECK(!g.blocked(true, true));    // next event is delivered
-    CHECK(!g.blocked(false, false));  // idle: nothing to swallow
+    CHECK(!g.blocked(true, true));
+    CHECK(!g.blocked(false, false));
 
-    // Degenerate press: armed but the touch goes idle with no event
-    // (glitch release) -> the gate reopens instead of sticking shut.
     g.arm();
     CHECK(g.armed());
-    CHECK(!g.blocked(false, false));  // no event: nothing swallowed...
-    CHECK(!g.armed());                // ...but the gate reopened
+    CHECK(!g.blocked(false, false));
+    CHECK(!g.armed());
 
-    // Reset clears everything.
     g.arm();
     g.reset();
     CHECK(!g.armed());
