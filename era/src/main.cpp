@@ -128,11 +128,6 @@ os::GestureGate gate;             // one gesture, one navigation action
 // gesture is spent and the GYRO_WAKE_COOLDOWN_MS re-arm window has
 // passed (pure decision: os::gateGyroForNav, host-tested). Touch
 // events are never gated here — the wake touch path is untouched.
-// 0.7.0 startup fix: the SAME gate also covers power-on — boot age
-// (now - shell.bootDoneAt, set before the first loop iteration) is
-// passed as the gate's boot window, so the initialization tilt the
-// engine fires from the boot-time orientation can never open the
-// Function/Menu by itself right after the face appears.
 uint32_t gyroWakeAtMs = 0;
 bool gyroHasWake = false;
 
@@ -170,6 +165,33 @@ void serviceEyeFollow(uint32_t now) {
     g_eyeFollow.update(s.ax, s.az, now);
   }
   facepack::setEyeOffsetPx(g_eyeFollow.offsetPx());
+}
+
+// ---------------- Games Hub Gyro Game: read-only tilt feed ----------------
+// The Gyro Game steers with the SAME raw accel frames the gyro driver
+// already read for navigation: the shell copies the driver's
+// lastSample() into the active games hub once per loop (a pure CPU
+// copy — no new I2C traffic, no additional sensor polling, no second
+// driver). Completely separate from gyro navigation, mirroring the
+// Phase 1A eye-follow pattern:
+//   - the game consumes the feed only while its own screen is
+//     running; the hub reports acceptsGyroNav() == false on every
+//     in-game screen, so a tilt can NEVER navigate the menu or the
+//     select list during gameplay, and the pure GyroGameLogic module
+//     emits no events at all (state changes are its only output —
+//     no synthetic gyro navigation events);
+//   - startup cooldown, wake policy, calibration, thresholds and
+//     Dizzy detection are untouched.
+// Runs once per loop, after input routing and before render, so the
+// newest steering sample lands on the same frame the game drew.
+void serviceGamesHubTilt() {
+  if (shell.screen != Screen::APP || shell.activeApp != 4) return;
+  if (shell.gamesHubApp == nullptr) return;
+  if (shell.gyro == nullptr || !shell.gyro->ready()) return;
+  hal::GyroSample s;
+  if (shell.gyro->lastSample(&s)) {
+    shell.gamesHubApp->feedTilt(s.ax, s.ay, s.az);
+  }
 }
 
 // ---------------- audio feedback (non-blocking) ----------------
@@ -599,6 +621,14 @@ void loop() {
   // eligibility gate) and before render (the offset lands on the
   // same frame). Read-only gyro plumbing; no navigation interaction.
   serviceEyeFollow(now);
+
+  // ---- Games Hub update: Gyro Game read-only tilt feed ----
+  // Same ordering contract as the eye-follow service: after input
+  // routing (a TAP that STARTED the game this cycle is already
+  // reflected) and before render (the steering sample lands on the
+  // frame the game draws). Read-only copy of the driver's last
+  // sample; consumes nothing, emits nothing, touches no navigation.
+  serviceGamesHubTilt();
 
   // ---- 0.3.1 one gesture, one action ----
   // A screen transition that happens MID-PRESS (classic HOLD into an
