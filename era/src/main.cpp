@@ -128,6 +128,11 @@ os::GestureGate gate;             // one gesture, one navigation action
 // gesture is spent and the GYRO_WAKE_COOLDOWN_MS re-arm window has
 // passed (pure decision: os::gateGyroForNav, host-tested). Touch
 // events are never gated here — the wake touch path is untouched.
+// 0.7.0 startup fix: the SAME gate also covers power-on — boot age
+// (now - shell.bootDoneAt, set before the first loop iteration) is
+// passed as the gate's boot window, so the initialization tilt the
+// engine fires from the boot-time orientation can never open the
+// Function/Menu by itself right after the face appears.
 uint32_t gyroWakeAtMs = 0;
 bool gyroHasWake = false;
 
