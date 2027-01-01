@@ -39,6 +39,7 @@ tests/host/test_game.cpp
 tests/host/test_settings.cpp
 tests/host/test_tune.cpp
 tests/host/test_dizzy_gyro.cpp
+tests/host/test_gyro_game.cpp
 tests/host/test_games_hub.cpp
 tests/host/test_timer.cpp
 tests/host/test_ui.cpp
@@ -69,9 +70,8 @@ era/src/apps/clock_app.cpp
 era/src/apps/game_app.cpp
 era/src/apps/sound_test_app.cpp
 era/src/apps/game_logic.cpp
+era/src/apps/gyro_game_logic.cpp
 era/src/apps/reaction_logic.cpp
-era/src/apps/tap_logic.cpp
-era/src/apps/memory_logic.cpp
 era/src/apps/timer_model.cpp
 era/src/apps/timer_app.cpp
 era/src/apps/games_hub.cpp
@@ -94,6 +94,10 @@ era/src/ui/main_menu.cpp
 # Era vector face engine) are DELETED and no longer compiled. The old
 # test_emotions / test_face_timing / test_touch_mood suites retired
 # with the engine; test_single_engine proves the new architecture.
+# Games Hub update: era/src/apps/tap_logic.cpp and
+# era/src/apps/memory_logic.cpp are DELETED with the removed games —
+# their suite coverage moved into the rewritten test_games_hub.cpp
+# and the new test_gyro_game.cpp.
 
 $CXX $CXXFLAGS $INC $SRCS -o /tmp/mini-os-host-tests -lm
 /tmp/mini-os-host-tests

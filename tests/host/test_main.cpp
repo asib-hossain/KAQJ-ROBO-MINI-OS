@@ -34,6 +34,7 @@ void run_game_tests();
 void run_settings_tests();
 void run_tune_tests();
 void run_games_hub_tests();
+void run_gyro_game_tests();
 void run_timer_tests();
 void run_ui_tests();
 void run_era_web_tests();
@@ -62,6 +63,7 @@ int main() {
   run_settings_tests();
   run_tune_tests();
   run_games_hub_tests();
+  run_gyro_game_tests();
   run_timer_tests();
   run_ui_tests();
   run_era_web_tests();
