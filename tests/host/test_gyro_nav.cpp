@@ -315,30 +315,42 @@ void run_gyro_nav_tests() {
     sim.pollGyro(InputEvent::DOWN);
     CHECK(sim.hub.selectedGame() == 1);  // Reaction Test
     sim.pollGyro(InputEvent::DOWN);
+    CHECK(sim.hub.selectedGame() == 2);  // Gyro Game
     sim.pollGyro(InputEvent::DOWN);
-    CHECK(sim.hub.selectedGame() == 3);  // Memory Sequence
-    sim.pollGyro(InputEvent::DOWN);
-    CHECK(sim.hub.selectedGame() == 0);  // wrap forward
+    CHECK(sim.hub.selectedGame() == 0);  // wrap forward (3 entries)
     sim.pollGyro(InputEvent::UP);
-    CHECK(sim.hub.selectedGame() == 3);  // wrap backward
+    CHECK(sim.hub.selectedGame() == 2);  // wrap backward
     sim.pollGyro(InputEvent::UP);
-    CHECK(sim.hub.selectedGame() == 2);  // Tap Challenge
+    CHECK(sim.hub.selectedGame() == 1);  // Reaction Test
 
     // A tilt NEVER launches a game — only MEDIUM_HOLD does (touch).
     sim.pollGyro(InputEvent::DOWN);
     CHECK(sim.hub.inSelect());
 
-    // In-game (selection 3 = Memory opened): the hub stops accepting
-    // gyro nav, so the shell cannot deliver a tilt; a direct delivery
-    // is also a no-op (defense in depth — game inputs stay touch-only
-    // and the game screens never touch the select index anyway).
-    sim.hub.update(kNow, InputEvent::MEDIUM_HOLD);  // open Memory (idx 3)
+    // In-game (selection 2 = Gyro Game opened): the hub stops
+    // accepting gyro nav, so the shell cannot deliver a tilt; a direct
+    // delivery is also a no-op (defense in depth — game inputs stay
+    // touch-only and the game screens never touch the select index
+    // anyway). Active Gyro Game gameplay can never navigate.
+    sim.hub.update(kNow, InputEvent::MEDIUM_HOLD);  // open Gyro Game (idx 2)
     CHECK(sim.hub.inGame());
     CHECK(!sim.hub.acceptsGyroNav());
     const uint8_t before = sim.hub.selectedGame();
     sim.hub.update(kNow, InputEvent::UP);
     sim.hub.update(kNow, InputEvent::DOWN);
     CHECK(sim.hub.selectedGame() == before);  // in-game tilts do nothing
+
+    // Start the run (touch) and re-assert: a running Gyro Game never
+    // accepts a tilt either, and a delivered tilt does not exit, does
+    // not navigate, and does not disturb the run.
+    sim.hub.update(kNow, InputEvent::TAP);
+    CHECK(sim.hub.gyroState().running);
+    CHECK(!sim.hub.acceptsGyroNav());
+    sim.hub.update(kNow, InputEvent::DOWN);
+    sim.hub.update(kNow, InputEvent::UP);
+    CHECK(sim.hub.inGame());
+    CHECK(sim.hub.gyroState().running);
+    CHECK(sim.hub.selectedGame() == before);
 
     // Re-entering the app restores the gyro-navigable select screen
     // (begin() resets the hub; the shell launches it fresh).
@@ -354,7 +366,7 @@ void run_gyro_nav_tests() {
     GyroNavSim sim;
     sim.launch(4);
     sim.pollGyro(InputEvent::DOWN);  // -> 1 Reaction Test
-    sim.pollGyro(InputEvent::DOWN);  // -> 2 Tap Challenge
+    sim.pollGyro(InputEvent::DOWN);  // -> 2 Gyro Game
     sim.pollGyro(InputEvent::UP);    // -> 1 Reaction Test
     CHECK(sim.hub.selectedGame() == 1);
     sim.hub.update(kNow, InputEvent::MEDIUM_HOLD);
@@ -510,12 +522,15 @@ void run_gyro_nav_tests() {
     sim.launch(4);
     const uint8_t start = sim.hub.selectedGame();
     sim.pollGyro(InputEvent::DOWN);
-    CHECK(sim.hub.selectedGame() == (uint8_t)((start + 1) % 4));
+    CHECK(sim.hub.selectedGame() ==
+          (uint8_t)((start + 1) % os::GamesHubApp::GAME_COUNT));
     sim.pollGyro(InputEvent::DOWN);
-    CHECK(sim.hub.selectedGame() == (uint8_t)((start + 2) % 4));
+    CHECK(sim.hub.selectedGame() ==
+          (uint8_t)((start + 2) % os::GamesHubApp::GAME_COUNT));
     sim.pollGyro(InputEvent::NONE);
     sim.pollGyro(InputEvent::TAP);
-    CHECK(sim.hub.selectedGame() == (uint8_t)((start + 2) % 4));
+    CHECK(sim.hub.selectedGame() ==
+          (uint8_t)((start + 2) % os::GamesHubApp::GAME_COUNT));
   }
 
   // 5c. Wake policy integration: the wake tilt (and everything inside
@@ -640,11 +655,11 @@ void run_gyro_nav_tests() {
       hub.update(kNow, InputEvent::TAP);
       CHECK(hub.selectedGame() == 2);
       hub.update(kNow, InputEvent::MEDIUM_HOLD);
-      CHECK(hub.inGame());  // Tap Challenge opened
+      CHECK(hub.inGame());  // Gyro Game opened (title screen)
       CHECK(!hub.exitRequested());
       hub.update(kNow, InputEvent::LONG_HOLD);
-      // In-game LONG_HOLD with a finished-less round -> back to select
-      // for Tap Challenge (round not running): select screen again.
+      // In-game LONG_HOLD with the run not started -> back to select
+      // (the same exit route every game screen shares).
       CHECK(hub.inSelect());
       hub.update(kNow, InputEvent::LONG_HOLD);
       CHECK(hub.exitRequested());  // select screen exit -> shell menu
@@ -874,7 +889,7 @@ void run_gyro_nav_tests() {
     sim.pollCycle(InputEvent::TAP, InputEvent::NONE);   // N+1: touch only
     CHECK(sim.hub.selectedGame() == 2);
     sim.pollCycle(InputEvent::TAP, InputEvent::DOWN);   // N+2: conflict
-    CHECK(sim.hub.selectedGame() == 3);                 // one action
+    CHECK(sim.hub.selectedGame() == 0);                 // one action (wrap)
     sim.pollCycle(InputEvent::NONE, InputEvent::UP);    // N+3: gyro only
     CHECK(sim.hub.selectedGame() == 2);
   }
