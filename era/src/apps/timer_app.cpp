@@ -1,13 +1,17 @@
 // ============================================================
 // timer_app.cpp — offline countdown timer application
 //
-// Touch-only: SET (tap = cycle preset, medium hold = start),
+// Touch navigation: SET (tap = cycle preset, medium hold = start),
 // RUNNING (tap = pause, medium hold = reset), PAUSED (tap = resume,
 // medium hold = reset), DONE (tap = acknowledge). LONG_HOLD returns
-// to the menu via the shell. The end-of-time alert is a short
-// non-blocking melody through the passive buzzer; idle = silent.
-// The shell always binds an AudioOutput instance (possibly absent /
-// not-present) so tick() always has a valid object to talk to.
+// to the menu via the shell. 0.7.0 gyro list navigation on the SET
+// screen only: gyro DOWN = next preset (same step as TAP), gyro UP =
+// previous preset; selection only — a tilt never starts/stops the
+// countdown and is not delivered while RUNNING/PAUSED/DONE. The
+// end-of-time alert is a short non-blocking melody through the
+// passive buzzer; idle = silent. The shell always binds an
+// AudioOutput instance (possibly absent / not-present) so tick()
+// always has a valid object to talk to.
 // ============================================================
 #include "apps/timer_app.h"
 
@@ -42,6 +46,8 @@ void TimerApp::update(uint32_t now, hal::InputEvent ev) {
   switch (model_.phase()) {
     case TimerPhase::SET:
       if (ev == hal::InputEvent::TAP) model_.nextPreset(now);
+      else if (ev == hal::InputEvent::DOWN) model_.nextPreset(now);
+      else if (ev == hal::InputEvent::UP) model_.prevPreset(now);
       else if (ev == hal::InputEvent::MEDIUM_HOLD) model_.start(now);
       break;
     case TimerPhase::RUNNING:

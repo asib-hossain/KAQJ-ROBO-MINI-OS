@@ -25,6 +25,7 @@
 
 #include <Arduino.h>
 
+#include "hal/gyro_dizzy.h"
 #include "hal/gyro_math.h"
 #include "hal/input_hal.h"
 
@@ -47,6 +48,35 @@ class GyroInput : public InputHAL {
   // still-device variance gate at boot (false = bias zeroed, the
   // engine still works via the absolute accel angle + motion gate).
   bool calibrated() const { return engine_.calibrated(); }
+
+  // Fix 6 dizzy channel: the pure rotation-gesture classifier runs
+  // BESIDE the tilt engine on the same fresh frames (one update per
+  // accepted sample). poll() records at most one START/END transition;
+  // takeDizzyEvent() returns and clears it — call exactly once per
+  // loop iteration, right after poll(). A slow menu tilt can never
+  // produce an event here (see gyro_dizzy.h), and a vigorous rotation
+  // is motion-gated out of the tilt engine, so the two channels never
+  // confuse each other.
+  GyroDizzyEvent takeDizzyEvent() {
+    const GyroDizzyEvent e = dizzyEv_;
+    dizzyEv_ = GyroDizzyEvent::NONE;
+    return e;
+  }
+  // Diagnostics (not consumed by takeDizzyEvent).
+  const GyroDizzyClassifier& dizzy() const { return dizzy_; }
+
+  // ---- Phase 1A cosmetic eye-follow: read-only sample copy ----
+  // The most recent ACCEPTED fresh sensor frame (the exact frame the
+  // tilt engine and the dizzy classifier consumed this poll). Read-
+  // only plumbing for the cosmetic facepack::EyeFollow mapper: no new
+  // I2C traffic, no sampling-protocol change, no engine state shared.
+  // false before the first accepted frame and after out == nullptr.
+  // Stale after auto-disable is harmless — callers gate on ready().
+  bool lastSample(GyroSample* out) const {
+    if (out == nullptr || !lastSampleValid_) return false;
+    *out = lastSample_;
+    return true;
+  }
 
  private:
   // MPU-6050 register map (the subset this driver uses).
@@ -81,7 +111,11 @@ class GyroInput : public InputHAL {
 
   hw::HardwareProfile p_;
   GyroTiltEngine engine_;
+  GyroDizzyClassifier dizzy_;  // Fix 6: rotation-gesture channel (pure)
   GyroSamplingGate gate_;  // pure sampling/health protocol (gyro_math)
+  GyroDizzyEvent dizzyEv_ = GyroDizzyEvent::NONE;  // pending take
+  GyroSample lastSample_{};       // Phase 1A: read-only copy (see above)
+  bool lastSampleValid_ = false;  // true after the first accepted frame
   bool ready_ = false;
 };
 

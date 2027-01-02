@@ -39,6 +39,53 @@
 //                       own LONG_HOLD, e.g. game inputs / hub exit)
 //   PRESS everywhere = instant contact event (wake-from-sleep, game
 //                       false starts)
+//   GYRO UP/DOWN (0.7.0) = list navigation for the ACTIVE screen:
+//                       root menu rows while the menu is open; inside
+//                       an app, the app's OWN selectable list (games
+//                       hub select screen, settings list, timer preset
+//                       screen) when App::acceptsGyroNav() reports it
+//                       active — delivered through the same app
+//                       update() path as touch. Games (in-game) and
+//                       non-list apps never receive gyro events, and
+//                       a tilt can never leak into root-menu
+//                       navigation while an app is active. Same-cycle
+//                       priority (0.7.0): a tilt landing in the same
+//                       poll as a release-classified touch gesture is
+//                       consumed — the touch gesture wins (os::
+//                       gateGyroForAppCycle), exactly one navigation
+//                       action per polling cycle. Boot policy (0.7.0
+//                       startup fix): for GYRO_BOOT_COOLDOWN_MS after
+//                       the face appears the gyro channel is gated
+//                       exactly like the wake channel — the tilt the
+//                       engine fires from the boot-time orientation
+//                       (the robot is still being handled/settled at
+//                       power-on) is consumed by startup alone, so
+//                       Era always boots into and STAYS on the Dasai
+//                       Mochi face until the deliberate touch menu
+//                       hold or a deliberate post-window tilt.
+//   GYRO ROTATION (0.7.2 / Fix 6) = the Dizzy Mood gesture. A SECOND,
+//                       SEPARATE pure classifier (hal/gyro_dizzy,
+//                       fed beside the tilt engine on the same fresh
+//                       100 Hz frames) detects a SUSTAINED VIGOROUS
+//                       rotation / head-turning shake (rate well above
+//                       the nav motion gate, dwell-debounced, settle-
+//                       hysteresis released). A slow menu tilt can
+//                       never fire it, and a vigorous shake is
+//                       motion-gated out of the tilt engine — the two
+//                       channels never confuse each other. On the
+//                       home face (awake, pack on, outside the boot
+//                       window, os::decideDizzyMoodAction priority
+//                       decision) the confirmed gesture displays the
+//                       dizzy face (the pack's "glitch" expression —
+//                       no dedicated dizzy asset exists; nothing
+//                       invented/overwritten) with its own rotating-
+//                       style Grrr for as long as the dizzy condition
+//                       lasts; sleep, navigation away from HOME or a
+//                       lost sensor END it immediately (priority:
+//                       startup/sleep > navigation > Dizzy > normal
+//                       mood sound); when movement stops and the
+//                       robot settles, the previous/default mood
+//                       returns and its own sound behavior resumes.
 //
 // One gesture, one action (0.3.1): every screen transition arms the
 // GestureGate, which swallows the remainder of the entering press
@@ -47,11 +94,14 @@
 // games hub leaked a MEDIUM_HOLD into the hub and instantly launched
 // the first game. Input HALs are still polled exactly once per loop
 // here; PowerManager and the router both consume the same event.
+// 0.7.0: the same contract now also covers the gyro+touch same-cycle
+// conflict on app lists (touch wins, the tilt is consumed that cycle).
 // ============================================================
 #include <Arduino.h>
 
 #include "apps/app_registry.h"
 #include "facepack/dasai_mochi.h"
+#include "facepack/eye_follow.h"
 #include "os_config/device_identity.h"
 #include "os_config/hardware_profile.h"
 #include "os_core/gesture_gate.h"
@@ -78,8 +128,76 @@ os::GestureGate gate;             // one gesture, one navigation action
 // gesture is spent and the GYRO_WAKE_COOLDOWN_MS re-arm window has
 // passed (pure decision: os::gateGyroForNav, host-tested). Touch
 // events are never gated here — the wake touch path is untouched.
+// 0.7.0 startup fix: the SAME gate also covers power-on — boot age
+// (now - shell.bootDoneAt, set before the first loop iteration) is
+// passed as the gate's boot window, so the initialization tilt the
+// engine fires from the boot-time orientation can never open the
+// Function/Menu by itself right after the face appears.
 uint32_t gyroWakeAtMs = 0;
 bool gyroHasWake = false;
+
+// ---------------- Phase 1A: cosmetic gyro eye-follow ----------------
+// The PURE facepack::EyeFollow mapper turns the roll angle of the
+// gyro driver's read-only last-sample copy into a ±2 pixel HOME-face
+// offset. Completely separate from gyro navigation: it shares zero
+// state with the tilt engine, emits no events (a pixel offset is its
+// only output) and never touches thresholds/debounce/cooldowns. The
+// eligibility gate implements the Phase 1A freeze contract — the
+// mapper is reset (offset 0) whenever the face is not the HOME face
+// of an awake device with a healthy gyro and an enabled, non-dizzy
+// pack: sleeping, menu/apps, dizzy override, gyro unavailable.
+// (The pack-error latch freezes the offset on the render side —
+// facepack::draw() paints the error pattern instead.) Runs once per
+// loop, before render, so the offset lands on the same frame.
+facepack::EyeFollow g_eyeFollow;
+void serviceEyeFollow(uint32_t now) {
+  const bool eligible = shell.screen == Screen::HOME &&
+                        shell.power->state() != os::PowerState::SLEEPING &&
+                        shell.gyro != nullptr && shell.gyro->ready() &&
+                        facepack::active() && !facepack::dizzyActive();
+  if (!eligible) {
+    g_eyeFollow.reset();
+    facepack::setEyeOffsetPx(0);
+    return;
+  }
+  hal::GyroSample s;
+  if (shell.gyro->lastSample(&s)) {
+    // The roll plane (ax, az) is complementary to the navigation
+    // plane (ay, az): a left/right lean moves ax while the nav angle
+    // stays near neutral, so the cosmetic channel cannot shadow the
+    // nav channel. Sign confirmation is HARDWARE-PENDING — the
+    // one-line correction is EyeFollowTune::invert.
+    g_eyeFollow.update(s.ax, s.az, now);
+  }
+  facepack::setEyeOffsetPx(g_eyeFollow.offsetPx());
+}
+
+// ---------------- Games Hub Gyro Game: read-only tilt feed ----------------
+// The Gyro Game steers with the SAME raw accel frames the gyro driver
+// already read for navigation: the shell copies the driver's
+// lastSample() into the active games hub once per loop (a pure CPU
+// copy — no new I2C traffic, no additional sensor polling, no second
+// driver). Completely separate from gyro navigation, mirroring the
+// Phase 1A eye-follow pattern:
+//   - the game consumes the feed only while its own screen is
+//     running; the hub reports acceptsGyroNav() == false on every
+//     in-game screen, so a tilt can NEVER navigate the menu or the
+//     select list during gameplay, and the pure GyroGameLogic module
+//     emits no events at all (state changes are its only output —
+//     no synthetic gyro navigation events);
+//   - startup cooldown, wake policy, calibration, thresholds and
+//     Dizzy detection are untouched.
+// Runs once per loop, after input routing and before render, so the
+// newest steering sample lands on the same frame the game drew.
+void serviceGamesHubTilt() {
+  if (shell.screen != Screen::APP || shell.activeApp != 4) return;
+  if (shell.gamesHubApp == nullptr) return;
+  if (shell.gyro == nullptr || !shell.gyro->ready()) return;
+  hal::GyroSample s;
+  if (shell.gyro->lastSample(&s)) {
+    shell.gamesHubApp->feedTilt(s.ax, s.ay, s.az);
+  }
+}
 
 // ---------------- audio feedback (non-blocking) ----------------
 // Short beeps ride startTone() + tick(); never block the loop and go
@@ -205,8 +323,15 @@ void handleInput(uint32_t now, hal::InputEvent ev, hal::InputEvent gyroEv) {
       // for the home face. Silent — navigation, not an event.
       enterHome(now);
     } else if (shell.gyro->ready()) {
-      if (gyroEv == hal::InputEvent::UP) shell.menu.prev();
-      else if (gyroEv == hal::InputEvent::DOWN) shell.menu.next();
+      // Root-menu tilt row navigation (0.7.0 behavior — same UP/DOWN
+      // mapping, now the pure host-tested decideMenuGyroAction):
+      // silent list navigation, no touch action this poll wins first.
+      const os::NavAction gyroAction = os::decideMenuGyroAction(gyroEv);
+      if (gyroAction == os::NavAction::MENU_PREV) {
+        shell.menu.prev();
+      } else if (gyroAction == os::NavAction::MENU_NEXT) {
+        shell.menu.next();
+      }
     }
     return;
   }
@@ -225,6 +350,34 @@ void handleInput(uint32_t now, hal::InputEvent ev, hal::InputEvent gyroEv) {
     shell.screen = Screen::MENU;
     return;
   }
+  // 0.7.0 gyro list navigation: route the tilt into the ACTIVE app's
+  // own selectable list (games hub select screen, settings list,
+  // timer preset screen) through the SAME update() path touch events
+  // take — apps keep one event stream, so there is no per-app gyro
+  // code. decideAppGyroAction delivers ONLY when the app reports an
+  // active list (App::acceptsGyroNav): in-game screens and non-list
+  // apps never see gyro events, and a tilt can never leak into the
+  // root menu while an app is active. The wake policy upstream
+  // (gateGyroForNav) has already spent the wake gesture, and the tilt
+  // engine's hysteresis + rate limit yield exactly one event per
+  // completed tilt — one gesture moves the list exactly one row.
+  //
+  // 0.7.0 same-cycle event priority (one gesture, one action): a tilt
+  // landing in the SAME polling cycle as a release-classified touch
+  // gesture would be a SECOND navigation action this cycle (every
+  // list screen treats TAP and DOWN as the same action — two rows
+  // moved, or a selection moved right before a launch). The touch
+  // gesture wins, exactly as on the MENU screen (the else-if chain
+  // runs the gyro row step only when the touch decision was NONE) and
+  // on the HOME screen (every touch event is checked first). The gate
+  // is transparent otherwise: gyro-only and touch-only cycles are
+  // byte-identical to the pre-gate behavior (PRESS and NONE touch
+  // events never block a tilt).
+  const hal::InputEvent appGyroEv = os::gateGyroForAppCycle(ev, gyroEv);
+  if (os::decideAppGyroAction(appGyroEv, app->acceptsGyroNav()) ==
+      os::NavAction::APP_GYRO_EVENT) {
+    app->update(now, appGyroEv);
+  }
   app->update(now, ev);
   if (app->exitRequested()) {
     shell.screen = Screen::MENU;
@@ -235,6 +388,28 @@ void handleInput(uint32_t now, hal::InputEvent ev, hal::InputEvent gyroEv) {
     shell.settings = shell.settingsApp->settings();
     applySettings(now);
     shell.settingsApp->setSettings(shell.settings);  // clear dirty flag
+  }
+}
+
+// ---------------- Fix 6: Dizzy Mood service ----------------
+// Runs once per loop iteration AFTER input routing (so a navigation
+// transition made THIS cycle is already reflected in shell.screen —
+// priority 2 over the dizzy mood) and BEFORE render (so the dizzy
+// face starts on the same frame the gesture confirmed). Pure decision
+// in os::decideDizzyMoodAction; the executor only applies its action.
+void serviceDizzyMood(uint32_t now, bool woke) {
+  const bool gyroReady = shell.gyro != nullptr && shell.gyro->ready();
+  const hal::GyroDizzyEvent dizzyEv =
+      gyroReady ? shell.gyro->takeDizzyEvent() : hal::GyroDizzyEvent::NONE;
+  const os::DizzyMoodAction action = os::decideDizzyMoodAction(
+      dizzyEv, facepack::dizzyActive(), woke,
+      shell.power->state() == os::PowerState::SLEEPING,
+      shell.screen == Screen::HOME, facepack::active(), gyroReady,
+      now - shell.bootDoneAt);
+  if (action == os::DizzyMoodAction::ENTER_DIZZY) {
+    facepack::enterDizzy(now);
+  } else if (action == os::DizzyMoodAction::EXIT_DIZZY) {
+    facepack::exitDizzy(now);
   }
 }
 
@@ -396,8 +571,17 @@ void loop() {
 
   // Audio housekeeping: finishes non-blocking beeps (duty 0 = silence).
   if (shell.audio != nullptr) shell.audio->tick(now);
-  // 0.6.0: advances the Pet Mood System's one-shot sound effects (the
+  // 0.6.0: advances the Pet Mood System's sound schedule (the
   // non-blocking note schedule started by facepack mood events).
+  // 0.7.0/0.7.1/0.7.2 emotion-sound policy: the mood sound follows the
+  // DISPLAYED emotion — only the assigned moods sound, and (0.7.2
+  // Fix 6) each of them CONTINUOUSLY repeats its own low-band Grrr
+  // phrase while its face stays displayed (never per frame; the
+  // cycle interval always exceeds the burst), the dizzy mood sounds
+  // its rotating-style Grrr while the gyro override is active, touch
+  // itself never plays anything, and every other emotion stays
+  // silent. Non-mood audio (menu confirm, wake, boot, games, timer)
+  // is untouched.
   serviceMoodSound(now);
 
   // ---- 0.3.1 long-touch reaction (home face only) ----
@@ -422,8 +606,34 @@ void loop() {
   // tilt event inside the short post-wake cooldown) is consumed by
   // the power manager alone and never reaches navigation; the touch
   // event passes unchanged. See os::gateGyroForNav (host-tested).
+  // 0.7.0 startup fix: the same gate's BOOT window (bootAgeMs, from
+  // shell.bootDoneAt — set at the end of runShellBoot(), before the
+  // first loop iteration) swallows the tilt the engine fires from the
+  // boot-time orientation, so a tilted-but-calm power-on cannot open
+  // the Function/Menu by itself; deliberate tilt navigation resumes
+  // unchanged after the window (touch is never gated).
   const uint32_t gyroWakeAge = gyroHasWake ? now - gyroWakeAtMs : UINT32_MAX;
-  handleInput(now, ev, os::gateGyroForNav(gyroEv, woke, gyroWakeAge));
+  const uint32_t bootAgeMs = now - shell.bootDoneAt;
+  handleInput(now, ev,
+              os::gateGyroForNav(gyroEv, woke, gyroWakeAge, bootAgeMs));
+
+  // ---- Fix 6: gyroscope Dizzy Mood (priority-aware, see above) ----
+  serviceDizzyMood(now, woke);
+
+  // ---- Phase 1A: cosmetic gyro eye-follow (HOME face only) ----
+  // After input routing + the dizzy service (so THIS cycle's screen
+  // transitions and dizzy state are already reflected in the
+  // eligibility gate) and before render (the offset lands on the
+  // same frame). Read-only gyro plumbing; no navigation interaction.
+  serviceEyeFollow(now);
+
+  // ---- Games Hub update: Gyro Game read-only tilt feed ----
+  // Same ordering contract as the eye-follow service: after input
+  // routing (a TAP that STARTED the game this cycle is already
+  // reflected) and before render (the steering sample lands on the
+  // frame the game draws). Read-only copy of the driver's last
+  // sample; consumes nothing, emits nothing, touches no navigation.
+  serviceGamesHubTilt();
 
   // ---- 0.3.1 one gesture, one action ----
   // A screen transition that happens MID-PRESS (classic HOLD into an

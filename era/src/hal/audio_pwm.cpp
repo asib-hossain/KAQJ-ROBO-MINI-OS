@@ -64,6 +64,16 @@ uint32_t pwmDutyFor(const hw::HardwareProfile& profile,
   return ceiling * volumePercent / 100u;
 }
 
+uint32_t pwmDutyForLevel(const hw::HardwareProfile& profile,
+                         uint8_t volumePercent, uint8_t levelPercent) {
+  // Per-tone intensity: scale the volume-shaped duty further down.
+  // level 100 is the identity (duty * 100 / 100 is exact for the whole
+  // duty range), 0 is silent; anything above 100 clamps to 100.
+  uint32_t level = levelPercent;
+  if (level > 100u) level = 100u;
+  return pwmDutyFor(profile, volumePercent) * level / 100u;
+}
+
 AudioOutput::AudioOutput(const hw::HardwareProfile& profile)
     : p_(profile),
       ready_(false),
@@ -87,7 +97,9 @@ bool AudioOutput::begin() {
   return true;
 }
 
-bool AudioOutput::startTone(uint32_t hz, uint32_t ms, uint32_t now) {
+bool AudioOutput::startTone(uint32_t hz, uint32_t ms, uint32_t now,
+                            uint8_t levelPercent) {
+  (void)levelPercent;  // duty shaping happens on the ARDUINO path only
   if (!ready_) return false;
   if (hz < TONE_MIN_HZ || hz > TONE_MAX_HZ) return false;
   if (ms > TONE_MAX_MS) ms = TONE_MAX_MS;
@@ -98,10 +110,13 @@ bool AudioOutput::startTone(uint32_t hz, uint32_t ms, uint32_t now) {
   const uint32_t actualHz =
       ledcWriteTone(static_cast<uint8_t>(p_.audioPin), hz);
   if (actualHz == 0) return false;
-  // Volume = duty-depth shaping from the symmetric wave down to
-  // silent (duty 0 at volume 0). Always written so the depth exactly
-  // matches the current volume, whatever the previous state was.
-  ledcWrite(static_cast<uint8_t>(p_.audioPin), pwmDutyFor(p_, volume_));
+  // Volume + per-tone level = duty-depth shaping from the symmetric
+  // wave down to silent (duty 0 at volume 0 or level 0). Always written
+  // so the depth exactly matches the current state, whatever the
+  // previous tone was. Level 100 is byte-identical to the historical
+  // behavior (every pre-existing caller uses the default).
+  ledcWrite(static_cast<uint8_t>(p_.audioPin),
+            pwmDutyForLevel(p_, volume_, levelPercent));
 #endif
   toneActive_ = true;
   toneEndAt_ = now + ms;

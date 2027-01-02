@@ -17,12 +17,19 @@ void ReactionLogic::reset(uint32_t now) {
   s_.waiting = true;
   waitUntil_ = now + rnd(WAIT_MIN_MS, WAIT_MAX_MS);
   goAt_ = 0;
+  finishedAt_ = 0;
 }
 
 void ReactionLogic::update(uint32_t now, hal::InputEvent ev) {
   if (!s_.roundActive) {
-    // Result / false-start screen: TAP restarts the round.
-    if (ev == hal::InputEvent::TAP) reset(now);
+    // Result / false-start screen. TAP restarts the round early — but
+    // only after the guard window: the contact that ended the round is
+    // usually still releasing when the result appears, and its release
+    // TAP must not skip the result the instant it is shown.
+    if (ev == hal::InputEvent::TAP &&
+        (int32_t)(now - finishedAt_) >= (int32_t)RESULT_GUARD_MS) {
+      reset(now);
+    }
     return;
   }
 
@@ -34,6 +41,7 @@ void ReactionLogic::update(uint32_t now, hal::InputEvent ev) {
       s_.waiting = false;
       s_.falseStart = true;
       s_.finished = true;
+      finishedAt_ = now;
       return;
     }
     if (now >= waitUntil_) {
@@ -49,6 +57,7 @@ void ReactionLogic::update(uint32_t now, hal::InputEvent ev) {
     s_.reactionMs = (uint16_t)(now - goAt_);
     s_.roundActive = false;
     s_.finished = true;
+    finishedAt_ = now;
   }
 }
 

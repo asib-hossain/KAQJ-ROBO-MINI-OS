@@ -22,7 +22,9 @@ enum class SettingsItem : uint8_t {
 // Settings UI logic (pure): TAP moves the selection to the next item
 // (wrap-around — every option is reachable on touch-only hardware),
 // MEDIUM_HOLD adjusts ONLY the selected item, UP/DOWN move the item on
-// gyro profiles, HOLD exits (handled by the shell). Host-testable.
+// gyro profiles (0.7.0 gyro list navigation: the shell routes tilts
+// here while the list is the active screen), HOLD exits (handled by
+// the shell). Host-testable.
 class SettingsModel {
  public:
   void reset() { item_ = SettingsItem::CONTRAST; }
@@ -46,6 +48,13 @@ class SettingsApp : public App {
   void begin() override;
   void update(uint32_t now, hal::InputEvent ev) override;
   void draw(Adafruit_GFX& gfx) override;
+
+  // 0.7.0 gyro list navigation: the settings list is the app's primary
+  // screen and always selectable. update() already maps UP = previous
+  // item / DOWN = next item (selection only — a tilt never adjusts a
+  // value); tilting while the About page is open closes it and moves
+  // the selection, the same behavior the UP/DOWN cases already define.
+  bool acceptsGyroNav() const override { return true; }
 
   bool dirty() const { return dirty_; }          // shell persists + applies
   const OsSettings& settings() const { return settings_; }

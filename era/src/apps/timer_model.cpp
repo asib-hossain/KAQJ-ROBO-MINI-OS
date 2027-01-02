@@ -23,6 +23,14 @@ void TimerModel::nextPreset(uint32_t now) {
   remaining_ = durationMs();
 }
 
+void TimerModel::prevPreset(uint32_t now) {
+  (void)now;
+  if (phase_ != TimerPhase::SET) return;
+  preset_ =
+      (uint8_t)((preset_ + PRESET_COUNT - 1) % PRESET_COUNT);
+  remaining_ = durationMs();
+}
+
 void TimerModel::start(uint32_t now) {
   if (phase_ != TimerPhase::SET) return;
   remaining_ = durationMs();

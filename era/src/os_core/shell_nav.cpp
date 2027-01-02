@@ -55,8 +55,8 @@ NavAction decideMenuAction(hal::InputEvent ev, uint32_t lastGestureMs) {
       return NavAction::MENU_SELECT;
 
     default:
-      // PRESS / NONE / gyro events are not menu actions (gyro row
-      // navigation stays in the executor's gyro branch, as in 0.6.4).
+      // PRESS / NONE / gyro events are not menu touch actions (the
+      // menu gyro row steps are decided by decideMenuGyroAction).
       return NavAction::NONE;
   }
 }
@@ -72,8 +72,32 @@ NavAction decideAppAction(hal::InputEvent ev, bool appConsumesAllGestures) {
   return NavAction::APP_EVENT;
 }
 
+NavAction decideMenuGyroAction(hal::InputEvent gyroEv) {
+  // Faithful extraction of the 0.7.0 executor's menu gyro branch:
+  // UP = previous row, DOWN = next row; everything else (touch
+  // release classifications, PRESS, NONE) is not a gyro row step.
+  if (gyroEv == hal::InputEvent::UP) return NavAction::MENU_PREV;
+  if (gyroEv == hal::InputEvent::DOWN) return NavAction::MENU_NEXT;
+  return NavAction::NONE;
+}
+
+NavAction decideAppGyroAction(hal::InputEvent gyroEv,
+                              bool appAcceptsGyroNav) {
+  // 0.7.0 gyro list navigation: route the tilt INTO the active app's
+  // own list (games hub select screen, settings list, timer preset
+  // screen). Only UP/DOWN on an app that currently accepts gyro nav
+  // is delivered; every other case consumes the event so a tilt can
+  // never disturb in-game inputs and never leaks to the root menu.
+  if ((gyroEv == hal::InputEvent::UP ||
+       gyroEv == hal::InputEvent::DOWN) &&
+      appAcceptsGyroNav) {
+    return NavAction::APP_GYRO_EVENT;
+  }
+  return NavAction::NONE;
+}
+
 hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
-                               uint32_t wakeAgeMs) {
+                               uint32_t wakeAgeMs, uint32_t bootAgeMs) {
   if (gyroEv == hal::InputEvent::NONE) return hal::InputEvent::NONE;
   // 1. The wake gesture is spent: the power manager consumed it to
   //    wake the device, so the navigation layer must never see it
@@ -88,9 +112,71 @@ hal::InputEvent gateGyroForNav(hal::InputEvent gyroEv, bool wokeThisPoll,
   if (wakeAgeMs != UINT32_MAX && wakeAgeMs < os::GYRO_WAKE_COOLDOWN_MS) {
     return hal::InputEvent::NONE;
   }
-  // 3. Outside wake handling the gate is transparent: HOME open-menu
-  //    and MENU UP/DOWN receive the event unchanged.
+  // 3. Boot cooldown (startup navigation fix): the same policy class
+  //    applied to POWER-ON. The engine arms during boot with whatever
+  //    orientation the robot happens to be plugged in at, so a
+  //    tilted-but-calm device fires UP/DOWN within ~30 ms of the face
+  //    appearing and decideHomeAction would open the menu BY ITSELF.
+  //    Inside this window after boot the gyro event belongs to
+  //    startup alone (the initialization tilt + the power-on
+  //    hand-off); the engine still latches behind the gate, so no
+  //    event is queued for replay, and deliberate tilt navigation
+  //    resumes unchanged right after the window.
+  if (bootAgeMs != UINT32_MAX && bootAgeMs < os::GYRO_BOOT_COOLDOWN_MS) {
+    return hal::InputEvent::NONE;
+  }
+  // 4. Outside wake and boot handling the gate is transparent: HOME
+  //    open-menu and MENU UP/DOWN receive the event unchanged.
   return gyroEv;
+}
+
+hal::InputEvent gateGyroForAppCycle(hal::InputEvent touchEv,
+                                    hal::InputEvent gyroEv) {
+  if (gyroEv == hal::InputEvent::NONE) return hal::InputEvent::NONE;
+  // Same-cycle conflict: a release-classified touch gesture wins —
+  // exactly one navigation action this cycle, the tilt is consumed.
+  // PRESS is the instant contact event (no app-list action) and NONE
+  // is a plain animation tick; neither ever blocks the tilt — the
+  // MENU screen's else-if chain behaves the same way (the gyro branch
+  // runs whenever the touch decision was NONE, including PRESS).
+  if (touchEv == hal::InputEvent::TAP ||
+      touchEv == hal::InputEvent::MEDIUM_HOLD ||
+      touchEv == hal::InputEvent::LONG_HOLD) {
+    return hal::InputEvent::NONE;
+  }
+  return gyroEv;
+}
+
+DizzyMoodAction decideDizzyMoodAction(hal::GyroDizzyEvent ev,
+                                      bool dizzyActiveNow,
+                                      bool wokeThisPoll, bool sleeping,
+                                      bool onHomeScreen, bool packActive,
+                                      bool gyroReady, uint32_t bootAgeMs) {
+  if (dizzyActiveNow) {
+    // Priority 1/2 over the active dizzy mood: sleep, navigation away
+    // from the home face, or a lost gyro sensor (fail-safe) end it at
+    // once — a navigation event can never leave the dizzy mood stuck.
+    if (sleeping || !onHomeScreen || !gyroReady) return DizzyMoodAction::EXIT_DIZZY;
+    // The controlled release: the classifier reported the device
+    // stable past the settle window.
+    if (ev == hal::GyroDizzyEvent::END) return DizzyMoodAction::EXIT_DIZZY;
+    // Otherwise the dizzy mood simply continues (a START while active
+    // is not re-delivered by the classifier; ignore defensively).
+    return DizzyMoodAction::NONE;
+  }
+  // Not active: only a confirmed rotation gesture can enter, and only
+  // when the face (mood) layer actually owns the screen.
+  if (ev != hal::GyroDizzyEvent::START) return DizzyMoodAction::NONE;
+  if (sleeping || wokeThisPoll || !onHomeScreen || !packActive ||
+      !gyroReady) {
+    return DizzyMoodAction::NONE;  // priority 1/2: consumed, not queued
+  }
+  // Startup owns the gyro channel first (same window as the
+  // navigation gate): power-on handling motion is not a dizzy gesture.
+  if (bootAgeMs != UINT32_MAX && bootAgeMs < os::GYRO_BOOT_COOLDOWN_MS) {
+    return DizzyMoodAction::NONE;
+  }
+  return DizzyMoodAction::ENTER_DIZZY;
 }
 
 uint8_t menuAppSlot(MenuItem item) {

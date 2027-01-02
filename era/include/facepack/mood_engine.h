@@ -50,9 +50,55 @@
 //                 can keep a reaction on screen or restart it
 //                 indefinitely (animation "completion" is time-based;
 //                 there is no callback that can re-arm it).
-//   Sound       — short one-shot effects fire only when a reaction or
-//                 mood entry is triggered; idle is silent; nothing
-//                 continuous, nothing per animation frame.
+//   Sound       — emotion-state-driven (0.7.0, extended 0.7.1, made
+//                 CONTINUOUS in 0.7.2 / Fix 6): sound exists ONLY for
+//                 emotions with an assigned effect. The assigned set
+//                 (verified against the 25 wire names): smile+laugh ->
+//                 HAPPY, love -> LOVE, stars -> WOW, angry -> ANGRY,
+//                 sleepy -> SLEEPY, sneeze -> SURPRISED. Every other
+//                 expression — including the resting face — is
+//                 completely silent. The effect starts when the
+//                 emotion becomes the displayed face and is cancelled
+//                 the tick the displayed emotion changes. EVERY
+//                 assigned mood REPEATS its own Grrr cycle for as long
+//                 as its face stays displayed (each at its own
+//                 designed interval; angry keeps its configurable
+//                 angrySoundRepeatMs) — the sound CONTINUES while the
+//                 emotion is shown, is never restarted per animation
+//                 frame, and every cycle interval is longer than its
+//                 own burst so a repetition can never truncate the
+//                 previous phrase. Touch itself never sounds — a touch
+//                 reaction is silent unless it displays a sounding
+//                 emotion. Idle is silent beyond the displayed
+//                 emotion's own cycle; nothing per animation frame.
+//   Dizzy       — (0.7.2 / Fix 6) an externally driven mood override
+//                 for the gyroscope rotation gesture: while active the
+//                 displayed face is the dizzy face (the pack's
+//                 "glitch" expression — no dedicated dizzy asset exists
+//                 in the 25-expression pack; nothing was invented or
+//                 overwritten) and its own rotating-style Grrr repeats.
+//                 The override beats touch reactions, peeks and the
+//                 persistent phase display; no transient can start
+//                 under it (nothing pops back after it ends); when it
+//                 ends the previous/default mood returns and that
+//                 mood's own sound cycle resumes through the same
+//                 display-state authority. enterDizzy/exitDizzy are
+//                 called by the shell from the gyro classifier (the
+//                 priority decision lives in os::decideDizzyMoodAction).
+//                 Sleep, navigation away from the home face, a disabled
+//                 pack or a lost gyro sensor end it immediately.
+//   Glances     — (Phase 1A) occasional SUBTLE idle glances: while the
+//                 engine is fully idle (no transient, calm or bored
+//                 phase — never angry, never under the dizzy override)
+//                 a quick look-left / look-right / look-down fires
+//                 every randomized 6–14 s (MOOD_GLANCE_POOL — existing
+//                 verified clips, nothing invented) for 600–900 ms and
+//                 the previous resting mood returns automatically.
+//                 Glances are the subtlest tier of the idle autonomy:
+//                 they never interrupt a touch reaction, a preview,
+//                 an angry mood or the dizzy override, never select
+//                 the currently displayed expression, and never fire
+//                 back-to-back with the same look.
 //
 // All timings live in MoodConfig (single documented table, host-
 // tested, clamped by normalization) — no magic numbers elsewhere.
@@ -73,9 +119,21 @@ namespace facepack {
 constexpr uint8_t MOOD_EXPRESSION_COUNT = 25;
 constexpr uint8_t MOOD_EXPR_DEFAULT = 0;   // "default"
 constexpr uint8_t MOOD_EXPR_SMILE = 1;     // "smile"
+constexpr uint8_t MOOD_EXPR_LAUGH = 2;     // "laugh"
 constexpr uint8_t MOOD_EXPR_LOVE = 3;      // "love"
+constexpr uint8_t MOOD_EXPR_STARS = 5;     // "stars" (the wow face)
 constexpr uint8_t MOOD_EXPR_ANGRY = 6;     // "angry"
 constexpr uint8_t MOOD_EXPR_SLEEPY = 8;    // "sleepy"
+constexpr uint8_t MOOD_EXPR_SNEEZE = 14;   // "sneeze" (the surprised face)
+// Fix 6 Dizzy mood face: the 25-expression owner pack has NO dedicated
+// dizzy asset (verified against DASAI_EXPRESSION_NAMES — nothing
+// guessed), so the dizzy mood reuses the existing "glitch" expression
+// (17): its scrambling/breaking-apart animation reads as vertigo and
+// it carries no other mood semantics. The clip data is NOT modified
+// and no expression ID is invented; shown through the pack's normal
+// playback path. As a plain expression (touch reaction / peek) glitch
+// stays SILENT — only the dizzy STATE sounds (see moodSoundForExpression).
+constexpr uint8_t MOOD_EXPR_DIZZY_FACE = 17;  // "glitch" — the dizzy face
 
 // Hard watchdog cap: a transient may never outlive its scheduled
 // duration by more than this (the scheduler tick granularity is one
@@ -88,32 +146,61 @@ enum class MoodTransient : uint8_t {
   NONE = 0,        // idle: resting (or angry) face
   TOUCH_REACT,     // user-triggered reaction (highest priority)
   AUTO_PEEK,       // autonomous/bored peek (lowest priority)
-  SERIAL_PREVIEW   // serial `face`-protocol preview (0.6.3; same
+  SERIAL_PREVIEW,  // serial `face`-protocol preview (0.6.3; same
                    // transient rules as a touch reaction: one-shot,
                    // watchdog-bounded, always returns to Default)
+  GLANCE           // Phase 1A idle glance: a quick subtle look-left /
+                   // look-right / look-down while calm and idle (see
+                   // MOOD_GLANCE_POOL below). Same one-shot,
+                   // watchdog-bounded transient rules as every other
+                   // transient: it NEVER interrupts a touch reaction,
+                   // preview, the angry mood or the dizzy override (it
+                   // can only start when the engine is fully idle),
+                   // never repeats the currently displayed expression,
+                   // and always returns to the previous resting mood.
 };
 enum class MoodSound : uint8_t {
   NONE = 0,
-  HAPPY,   // short cute chirp (happy family)
-  LOVE,    // warm little arpeggio
-  ANGRY,   // short low growl burst ("ghar-ghar")
-  SOFT,    // soft low hum (sleepy/sad family)
-  BLIP     // neutral blip (everything else)
+  HAPPY,   // light, quick, playful growl pulses (smile / laugh)
+  LOVE,    // soft, slow, gentle growl pulses (love)
+  ANGRY,   // short low growl burst ("ghar-ghar"), the owner-confirmed one
+  WOW,     // smooth crescendo-decrescendo swell (stars)
+  SURPRISED,  // sudden start, gradual fade (sneeze)
+  SLEEPY,  // very soft, slow, low-frequency hum (sleepy)
+  DIZZY,   // rotating-style wobble Grrr (gyro dizzy mood, 0.7.2 Fix 6)
+  SOFT,    // reserved legacy member: no expression maps to it (silent)
+  BLIP     // reserved legacy member: no expression maps to it (silent)
 };
 
 // One tone of a mood sound effect. Tiny own struct so this module
 // stays independent of the audio HAL; the shell adapter converts to
-// hal::TuneNote (same fields).
+// hal::TuneNote (same fields). `level` is the per-note intensity
+// (duty-depth share 1..100; 100 = full historical drive) — it shapes
+// soft/strong growls without touching the global volume setting.
 struct MoodNote {
   uint16_t hz;  // 0 = silent pause
   uint16_t ms;  // window length
+  uint8_t level = 100;
 };
 
-// Sound effect tables (finite, short, one-shot). Guaranteed by tests:
-// every mood sound has 1..MOOD_SOUND_MAX_NOTES notes, total length
-// <= MOOD_SOUND_MAX_MS and each hz within the AudioOutput range.
-constexpr uint8_t MOOD_SOUND_MAX_NOTES = 3;
-constexpr uint32_t MOOD_SOUND_MAX_MS = 300;
+// Sound effect tables (finite, short one-shot bursts). Guaranteed by
+// tests: every mood sound has 1..MOOD_SOUND_MAX_NOTES notes, total
+// length <= MOOD_SOUND_MAX_MS, each hz within the AudioOutput range,
+// and EVERY mood's repeat interval is longer than its own burst so a
+// repetition can never truncate the previous one (the seamless-loop
+// contract). 0.7.2: the burst is one phrase of the CONTINUOUS cycle;
+// the repetition lives in the engine's sound cycle (moodSoundRepeatMs).
+constexpr uint8_t MOOD_SOUND_MAX_NOTES = 8;
+constexpr uint32_t MOOD_SOUND_MAX_MS = 900;
+
+// Repetition floor/ceiling for every mood cycle (the buzzer-cooldown
+// guard): no mood sound may repeat faster than the floor, no matter
+// what a caller configures. ANGRY's configured interval is clamped to
+// this band by MoodConfig::normalized(); the other moods' designed
+// intervals (sound-design constants next to their tables) satisfy it
+// by construction and are clamped anyway.
+constexpr uint32_t MOOD_SOUND_REPEAT_FLOOR_MS = 400;
+constexpr uint32_t MOOD_SOUND_REPEAT_CEILING_MS = 10000;
 
 // Touch-reaction pool: every approved expression except the resting
 // "default" face (a reaction must be visible). Reaction and autonomous
@@ -127,6 +214,18 @@ constexpr uint8_t MOOD_REACTION_POOL_COUNT = 24;
 // distracted (all from the approved 25; nothing invented).
 constexpr uint8_t MOOD_BORED_POOL[3] = {8, 9, 10};
 constexpr uint8_t MOOD_BORED_POOL_COUNT = 3;
+
+// Idle glance pool (Phase 1A): the three "looking around" reads of
+// the approved 25 — indexes verified against DASAI_EXPRESSION_NAMES
+// ("look-left" = 11, "look-right" = 12, "look-down" = 13). Existing
+// verified clips are REUSED; no expression asset is added, modified
+// or removed, and no expression id is invented. All three are silent
+// expressions (moodSoundForExpression returns NONE for 11/12/13), so
+// a glance never produces a sound and — through the existing
+// display-state sound authority — only ever cancels/restores the
+// resting face's own sound cycle exactly like any other transient.
+constexpr uint8_t MOOD_GLANCE_POOL[3] = {11, 12, 13};
+constexpr uint8_t MOOD_GLANCE_POOL_COUNT = 3;
 
 // All timings configurable here (normalized() clamps / repairs).
 struct MoodConfig {
@@ -156,13 +255,40 @@ struct MoodConfig {
   // Autonomous expression display duration (spec: ~2-4 s).
   uint32_t showMinMs = 2000;
   uint32_t showMaxMs = 4000;
+  // ---- Phase 1A idle glances (subtle, brief, randomized) ----
+  // Glance scheduling window: while the engine is eligible (fully
+  // idle, calm or bored — never angry, never under the dizzy
+  // override) one subtle glance fires every glanceMinMs..glanceMaxMs.
+  // Deliberately more frequent but far shorter than the autonomous
+  // peek window above (the peek stays the "bigger moment").
+  uint32_t glanceMinMs = 6000;
+  uint32_t glanceMaxMs = 14000;
+  // Glance display duration: a quick look, then the previous resting
+  // mood returns automatically (the standard transient expiry).
+  uint32_t glanceShowMinMs = 600;
+  uint32_t glanceShowMaxMs = 900;
   // One short growl when the angry mood first kicks in (idle stays
   // silent otherwise; reaction sounds always fire).
   bool soundOnAngryEntry = true;
+  // 0.7.0/0.7.1 emotion-sound update: repetition interval of the
+  // ANGRY sound cycle (the owner-confirmed behavior). 0.7.2 (Fix 6):
+  // EVERY assigned mood repeats its own Grrr cycle while its face is
+  // displayed — the other moods use their designed fixed intervals
+  // (constants next to their pattern tables in mood_engine.cpp),
+  // ANGRY keeps this configurable interval. Every interval (this one
+  // and the designed ones) is clamped to
+  // [MOOD_SOUND_REPEAT_FLOOR_MS, MOOD_SOUND_REPEAT_CEILING_MS], and
+  // each mood's interval is longer than its own burst, so repetitions
+  // are seamless: the burst ends, a breath of silence follows, the
+  // next phrase starts — the sound CONTINUES while the face stays,
+  // stops the tick it changes, and is never restarted per frame.
+  uint32_t angrySoundRepeatMs = 1800;
 
   // Returns a repaired copy: min<=max windows swapped where needed,
   // angryAfterMs kept strictly above boredAfterMs, love chance 0..100,
-  // reaction/preview/show windows clamped to sane floors/ceilings.
+  // reaction/preview/show windows clamped to sane floors/ceilings,
+  // the Phase 1A glance windows swapped/clamped the same way, and the
+  // sound-repeat interval clamped to its cooldown floor.
   static MoodConfig normalized(const MoodConfig& c);
 };
 
@@ -174,19 +300,47 @@ class MoodRng {
 };
 
 // Mood events the shell turns into buzzer effects (non-blocking).
+// 0.7.0: play() starts ONE finite burst of the emotion's assigned
+// effect; cancel() stops the pending schedule (further burst notes /
+// repetitions) the moment the displayed emotion changes. The default
+// cancel() keeps custom hooks compatible (no pending audio to stop).
 class MoodSoundHook {
  public:
   virtual ~MoodSoundHook() {}
   virtual void play(MoodSound s, uint32_t now) = 0;
+  virtual void cancel(uint32_t now) { (void)now; }
 };
 
-// Sound classification per approved expression (never NONE for the
-// reaction pool; the resting "default" face itself is silent).
+// Sound assignment per approved expression (0.7.1 emotion-driven
+// policy): ONLY emotions with an assigned effect sound; every other
+// expression — including the resting face — is completely silent.
+// Assigned set (verified wire names): smile + laugh -> HAPPY,
+// love -> LOVE, stars -> WOW, angry -> ANGRY, sleepy -> SLEEPY,
+// sneeze -> SURPRISED. Touch alone can therefore never produce a
+// buzzer sound: a touch that reacts to a silent emotion stays silent,
+// and a touch that displays a sounding emotion starts that emotion's
+// own sound cycle. The dizzy mood is NOT part of this table: its
+// sound comes from the dizzy STATE (the engine plays MoodSound::DIZZY
+// while dizzyActive()), so the glitch face stays silent whenever it
+// is shown as an ordinary expression.
 MoodSound moodSoundForExpression(uint8_t idx);
 
 // Finite one-shot effect table for a mood sound (count >= 1 for every
 // sound != NONE; never returns null when *count > 0).
 const MoodNote* moodSoundTune(MoodSound s, uint8_t* count);
+
+// Repetition policy per mood sound (0.7.2 Fix 6 — continuous Grrr):
+// EVERY assigned mood repeats its own cycle while its face stays
+// displayed. ANGRY repeats at MoodConfig::angrySoundRepeatMs (the
+// owner-confirmed configurable behavior); the other moods repeat at
+// their designed intervals (HAPPY light/quick, LOVE slow, WOW swell,
+// SURPRISED burst-fade, SLEEPY slowest, DIZZY wobble). All intervals
+// are clamped to [MOOD_SOUND_REPEAT_FLOOR_MS,
+// MOOD_SOUND_REPEAT_CEILING_MS] and each is longer than its own burst
+// so repetitions are seamless and can never truncate a phrase.
+// Returns 0 only for sounds with no effect table (NONE / the reserved
+// legacy members).
+uint32_t moodSoundRepeatMs(MoodSound s, const MoodConfig& cfg);
 
 class MoodEngine {
  public:
@@ -223,6 +377,23 @@ class MoodEngine {
   // Default face is shown again (the peek schedule re-arms).
   void returnToDefault(uint32_t now);
 
+  // ---- 0.7.2 (Fix 6) gyroscope Dizzy mood override ----
+  // enterDizzy: the dizzy face (MOOD_EXPR_DIZZY_FACE, the pack's
+  // "glitch" expression) becomes the displayed expression and the
+  // engine's display-state sound cycle plays the DIZZY rotating Grrr
+  // until the override ends. The persistent mood state (phase, resting
+  // selection, inactivity clock) is NOT touched — on exit the
+  // previous/default mood returns unchanged (the controlled
+  // transition). Any live transient (touch reaction / peek / preview)
+  // is dropped cleanly at entry: nothing may keep playing under the
+  // override and pop back after it ends. Repeat calls are a no-op.
+  // exitDizzy: clears the override; the next tick's display-state
+  // authority stops the DIZZY sound and starts/restores whatever the
+  // persistent state now displays. Idempotent; safe at any time.
+  void enterDizzy(uint32_t now);
+  void exitDizzy(uint32_t now);
+  bool dizzyActive() const { return dizzyActive_; }
+
   // Advance the mood state machine (called every loop/render tick).
   // O(1), no blocking, no allocation.
   void tick(uint32_t now);
@@ -245,6 +416,9 @@ class MoodEngine {
   bool idle() const { return transient_ == MoodTransient::NONE; }
   uint8_t lastShownExpression() const { return lastShownExpr_; }
   uint32_t nextPeekAt() const { return nextPeekAt_; }
+  // Phase 1A: scheduled time of the next idle glance (0 = armed by
+  // begin/schedule; introspection for host tests and diagnostics).
+  uint32_t nextGlanceAt() const { return nextGlanceAt_; }
   // Milliseconds the serial preview still has left (0 when the active
   // transient is not a serial preview).
   uint32_t previewRemainMs(uint32_t now) const;
@@ -267,10 +441,16 @@ class MoodEngine {
 
  private:
   void startTransient_(MoodTransient kind, uint8_t expr, uint32_t now,
-                       uint32_t durationMs, bool withSound);
+                       uint32_t durationMs);
   void endTransient_(uint32_t now);
   void scheduleNextPeek_(uint32_t now, bool firstBored);
+  // Phase 1A: re-arm the glance schedule (now + randomized glance
+  // window). Called wherever the transient/interaction state resets
+  // (the same sites as scheduleNextPeek_) so a glance can never fire
+  // immediately after a user interaction or another transient ends.
+  void scheduleNextGlance_(uint32_t now);
   void recomputePhase_(uint32_t now);
+  void serviceEmotionSound_(uint32_t now);
   uint8_t pickFromPool_(const uint8_t* pool, uint8_t count);
   uint32_t randRange_(uint32_t minMs, uint32_t maxMs);
   uint32_t draw_();
@@ -287,6 +467,17 @@ class MoodEngine {
   uint32_t transUntil_ = 0;      // scheduled end (watchdog: + slack)
   uint32_t lastTouchMs_ = 0;
   uint32_t nextPeekAt_ = 0;
+  // Phase 1A idle-glance schedule (independent of nextPeekAt_; the
+  // two schedulers never stack: only one transient starts per tick).
+  uint32_t nextGlanceAt_ = 0;
+  // 0.7.0 emotion-sound cycle state (tick() is the single sound
+  // authority — nothing else calls the hook).
+  bool soundActive_ = false;     // a sounding emotion is displayed
+  MoodSound soundKind_ = MoodSound::NONE;
+  uint32_t soundRepeatMs_ = 0;   // active cycle's repeat interval (0 = one-shot)
+  uint32_t nextSoundAt_ = 0;     // next repetition (burst start + interval)
+  // 0.7.2 (Fix 6) externally driven dizzy override (see enterDizzy).
+  bool dizzyActive_ = false;
   uint32_t fbState_ = 1;         // fallback xorshift state (nonzero)
 };
 

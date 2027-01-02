@@ -51,6 +51,25 @@ Every failure path (absent sensor, wrong identity, bus error, init
 timeout) returns `false` and the boot log prints
 `[BOOT] input: gyro not present (optional)` — boot is never fatal.
 
+**Startup navigation gate (0.7.0 startup fix).** The calibration above
+measures ONLY gyro bias — never the device's orientation. The tilt
+engine therefore starts ARMED and seeds its filter from whatever angle
+the robot happens to be at while it is plugged in (lying on its side,
+leaning, held in hand). Without a gate, a tilted-but-calm device fires
+UP/DOWN within ~30 ms of the face appearing, and the HOME rule "any
+gyro event opens the menu" opened the Function/Menu BY ITSELF right
+after power-on (owner report: Era boots into the menu instead of the
+Dasai Mochi face). The shell now treats boot exactly like a wake for
+the gyro channel: `os::gateGyroForNav` also swallows gyro events for
+`GYRO_BOOT_COOLDOWN_MS` (1000 ms, `os_constants.h`) after the boot
+sequence completes (`shell.bootDoneAt`). The initialization tilt and
+the power-on hand-off belong to startup alone; the engine still
+latches behind the gate (one event per completed tilt — nothing is
+queued for replay), touch is never gated, and deliberate tilt
+navigation resumes unchanged after the window (the engine requires
+neutral, |angle| < 12°, first anyway, so a device left lying tilted
+stays silent until it is deliberately straightened and re-tilted).
+
 ### Sampling: the data-ready protocol (0.7.0 review fix)
 
 The sensor delivers one new measurement every 10 ms (100 Hz), but the
@@ -104,22 +123,72 @@ flips the mapping if a mount needs it. Tunables live in `GyroTune`
 
 - HOME face: any validated gyro event opens the menu
   (`decideHomeAction`, `shell_nav.cpp`).
-- MENU: UP = previous row, DOWN = next row (`main.cpp`), TAP still
-  steps, holds still select/back.
-- APP: gyro events are not routed to apps; app gesture language is
-  untouched.
+- MENU: UP = previous row, DOWN = next row (pure decision
+  `decideMenuGyroAction`, `shell_nav.cpp`), TAP still steps, holds
+  still select/back.
+- APP — the ACTIVE app's own selectable list (0.7.0 list
+  navigation): the shell asks the app's `acceptsGyroNav()` capability
+  (`apps/app.h`) and routes the tilt through the app's normal
+  `update()` path — one event stream per app, no per-app gyro code:
+  - Games Hub SELECT screen: UP = previous game, DOWN = next game
+    (silent, same one-row step as TAP). In-game screens report
+    `acceptsGyroNav() == false`, so a tilt can never disturb a
+    running game.
+  - Settings: UP = previous item, DOWN = next item (selection ONLY —
+    a tilt never adjusts a value; MEDIUM_HOLD still adjusts; a tilt
+    while the About page is open closes it and moves the selection,
+    the app's existing UP/DOWN semantics).
+  - Timer SET screen: UP = previous preset, DOWN = next preset
+    (`TimerModel::prevPreset`). RUNNING/PAUSED/DONE report false — a
+    tilt can never disturb an active countdown or the alert.
+  - Clock, Sound Test, Website and every other app: default false —
+    they never receive gyro events.
+  - While an app is active the root menu is never gyro-navigated
+    (pure decision: `os::decideAppGyroAction`, host-tested); a tilt
+    also cannot exit an app — LONG_HOLD still exits, exactly as
+    before.
+  - **Same-cycle event priority (0.7.0)**: the executor polls the
+    touch and gyro HALs once per loop, so a release-classified touch
+    gesture (TAP / MEDIUM_HOLD / LONG_HOLD) and a tilt can land in the
+    SAME polling cycle. Because every list screen treats TAP and DOWN
+    as the same action, delivering both meant two navigation actions
+    in one cycle (DOWN + TAP moved two rows; UP + TAP netted zero;
+    DOWN + MEDIUM_HOLD launched the newly highlighted entry). The
+    shared routing layer now resolves the conflict deterministically —
+    pure decision `os::gateGyroForAppCycle` (`shell_nav.cpp`,
+    host-tested): the TOUCH gesture wins the cycle and the tilt is
+    consumed, exactly the priority the MENU else-if chain and the HOME
+    decision already apply. PRESS (the instant contact event — no
+    app-list action) and NONE (an animation tick) never block a tilt,
+    matching the MENU screen. The gate is stateless per cycle:
+    gyro-only and touch-only cycles are byte-identical to the
+    pre-gate behavior, and events arriving in consecutive cycles each
+    act normally.
 - Power manager: a gyro event wakes from soft sleep exactly like a
   touch event (only validated events reach it).
 - **Wake policy (0.7.0 review fix)**: the tilt gesture that wakes the
   device is consumed by the power manager ALONE — the same event never
-  reaches navigation, so waking cannot immediately open the menu.
-  After a wake, gyro events are ignored by navigation for
+  reaches navigation (root menu OR app list), so waking cannot
+  immediately open the menu or move a list. After a wake, gyro events
+  are ignored by navigation for
   `GYRO_WAKE_COOLDOWN_MS` (500 ms, `os_constants.h`; touch is
   unaffected), and the tilt engine's hysteresis independently requires
   the device to return to neutral (|angle| < 12°) before it can fire
-  again. Normal HOME-to-MENU opening and MENU UP/DOWN stepping resume
-  unchanged right after (pure decision: `os::gateGyroForNav`,
-  host-tested).
+  again. Normal HOME-to-MENU opening, MENU UP/DOWN stepping and app
+  list navigation resume unchanged right after (pure decision:
+  `os::gateGyroForNav`, host-tested).
+- **Boot policy (0.7.0 startup fix)**: the SAME gate covers POWER-ON
+  (`GYRO_BOOT_COOLDOWN_MS` = 1000 ms after the face appears — see
+  "Boot behavior" above). Power-on can never open the Function/Menu
+  by itself: Era boots into the Dasai Mochi face and stays there until
+  the deliberate 600 ms long press or a deliberate post-window tilt.
+  The wake and boot windows compose (a wake during the boot window is
+  covered by both); deliberate navigation resumes after both expire.
+- One tilt = one row: the engine's hysteresis (fire at 22°, re-arm
+  only below 12°), 3-sample debounce and 250 ms rate limit yield
+  exactly one event per completed tilt gesture, and the shell delivers
+  at most one gyro event per poll — a gesture can never skip several
+  list entries.
 - I2C robustness: 5 consecutive failed bus transactions auto-disable
   the sensor (`ready()==false`) until the next boot — hot-unplug safe;
   a hung sensor is caught by the data-ready stall watchdog.
@@ -145,9 +214,9 @@ partitions), checkpoint vs this branch:
 
 | Target | RAM | Flash (delta) |
 | --- | --- | --- |
-| c3-super-mini-sh1106-passive-buzzer | 43,508 B (13.3%) | 1,483,961 B (75.5%), **+4,354 B** vs checkpoint |
-| c3-super-mini-sh1106 | 43,508 B (13.3%) | 1,483,609 B (75.5%) |
-| c3-ssd1306 (control) | 43,508 B (13.3%) | 1,483,817 B (75.5%) |
+| c3-super-mini-sh1106-passive-buzzer | 43,508 B (13.3%) | 1,484,263 B (75.5%), **+4,656 B** vs checkpoint |
+| c3-super-mini-sh1106 | 43,508 B (13.3%) | 1,484,119 B (75.5%) |
+| c3-ssd1306 (control) | 43,508 B (13.3%) | 1,483,919 B (75.5%) |
 
 Static RAM +8 B vs the checkpoint (the wake-tracking state in
 main.cpp); the `GyroInput` object (including the sampling gate) stays
@@ -157,7 +226,7 @@ the driver is register-level over the existing `Wire`.
 ## 5. Testing status (read before flashing)
 
 **Done (host-verified):**
-- 18,060,707 host assertions pass, 0 failures, including the
+- 18,060,975 host assertions pass, 0 failures, including the
   `tests/host/test_gyro.cpp` suite: calibration mean/variance gate,
   angle math, X-Z plane option, debounce, hysteresis, rate limit,
   motion gate, bias subtraction, orientation/invert mapping, flipped-
@@ -170,12 +239,50 @@ the driver is register-level over the existing `Wire`.
   error auto-disable strikes, stall watchdog, and the wake narrative
   (one wake gesture = one event, held tilt stays latched, neutral
   re-arm, fresh gesture fires).
+- `tests/host/test_gyro_nav.cpp` — the list-navigation routing suite
+  (191 assertions): root-menu UP/DOWN steps and wrap; Games Hub
+  select-list UP/DOWN (select screen only, in-game never, tilt never
+  launches); Settings list UP/DOWN (selection only, never adjusts,
+  About-page semantics); Timer SET presets UP/DOWN (RUNNING/PAUSED/
+  DONE reject tilts); touch-regression pins (menu/hub/settings/timer
+  TAP & hold paths unchanged); no-duplicate events (engine: one
+  sustained tilt = exactly one event, rate-limit trim window,
+  neutral re-arm; routing: one event = one row); wake-policy
+  integration (wake + cooldown tilts reach neither the root menu nor
+  any app list; a wake cycle returns the shell to the home face);
+  no root-menu navigation while an app list is active and vice versa;
+  non-list apps never accept gyro nav. Same-cycle priority (§9-§11):
+  the pure `gateGyroForAppCycle` table (touch gesture × tilt
+  combinations); combined touch+gyro cycles through the full routing
+  path for all three list screens (DOWN+TAP = one row, UP+TAP = the
+  tap's one step, DOWN+MEDIUM_HOLD launches the pre-tilt selection
+  unmoved, LONG_HOLD+tilt exits without movement, PRESS+tilt still
+  navigates); consecutive-cycle sequences (no suppression leak, no
+  replay); wake gesture followed by navigation (touch acts in the
+  wake cycle, both channels navigate after the cooldown).
 - `tests/host/test_shell_nav.cpp` gyro integration block + wake
   policy: gyro events open the menu only when `ready()`; the wake-poll
   event and the cooldown window are swallowed; after the cooldown
   HOME-to-MENU and MENU UP/DOWN pass unchanged; touch wake/navigation
   paths are byte-identical; a failed sensor leaves every touch path
   untouched.
+- `tests/host/test_startup_nav.cpp` — the startup navigation suite
+  (77 assertions): the pure boot-window gate table (window swallow,
+  exact edge, NONE pass-through, wake precedence, never-woken device);
+  power ON -> Face (boot state + stays); the tilted-at-boot
+  reproduction (engine fires its initialization tilt, the gate eats
+  it, the face never leaves, no replay while the tilt persists);
+  Face + short touch = reaction only; Face + LONG PRESS = menu at
+  exactly the 600 ms threshold (works inside the window too — touch
+  is never gated); menu -> universal back -> Face; gyro movement
+  during startup (carried through the window = motion gate, released
+  tilted inside the window = swallowed + latched, tilt persisting
+  past the window = silent); normal navigation after the window
+  (HOME tilt opens the menu, MENU tilt steps rows, hub tilt steps the
+  selection — wrap verified); touch-noise-at-boot structural
+  regression (noise ended pre-poll is invisible; persistent contact
+  is the deliberate gesture; sub-threshold glitch = TAP reaction,
+  never navigation); wake-during-boot-window composition.
 - `tests/host/test_profiles.cpp`: gyro profile wiring assertions.
 - Firmware compiles for the owner targets + control target (table
   above); CI builds all 10 targets on push.

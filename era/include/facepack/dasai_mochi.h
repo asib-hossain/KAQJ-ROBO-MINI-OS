@@ -51,7 +51,13 @@ extern const char* const DASAI_EXPRESSION_NAMES[DASAI_EXPRESSION_COUNT];
 
 struct DasaiClip {
   const uint8_t* data;    // compressed frame runs (flash .rodata)
-  const uint32_t* offs;   // frames + 1 offsets; offs[last] == data size
+  const uint16_t* offs;   // frames + 1 offsets; offs[last] == data size
+                          // (uint16_t since the P1 flash optimization:
+                          //  every clip payload stays below 64 KiB —
+                          //  largest shipped clip is 31,664 bytes;
+                          //  dasai_mochi_data.cpp static_asserts it and
+                          //  scripts/gen_dasai_data.py enforces it on
+                          //  future regenerations)
   uint16_t frames;        // frame count
   uint16_t delayMs;       // per-frame display time (original: 100)
   bool pingPong;          // preserved flag; false for all 25 clips
@@ -147,7 +153,27 @@ void tick(uint32_t now);
 // While the error latch is active a static internal error pattern is
 // painted instead (visible recovery state; still no Era fallback).
 // No-op when inactive.
+//
+// Phase 1A eye-follow: the frame is painted at the cosmetic X offset
+// set by setEyeOffsetPx() (a 1-2 pixel horizontal translation; the
+// vacated edge columns stay black — the artwork shifts as a whole,
+// nothing is scaled or redrawn). The offset is applied ONLY on this
+// HOME face path and is forced to 0 while the dizzy override owns
+// the face or the pack supervisor has latched the error state (the
+// Phase 1A freeze contract). The animation frames themselves are
+// untouched — the clip data is never modified.
 void draw(Adafruit_GFX& gfx);
+
+// ---- Phase 1A cosmetic gyroscope eye-follow (render plumbing) ----
+// The shell computes the offset with the pure facepack::EyeFollow
+// mapper (fed from the gyro driver's read-only last-sample copy) and
+// hands the RESULT here as a plain value — the face pack never talks
+// to the gyro and the cosmetic channel can never produce navigation
+// events. px is clamped into [-2, +2] (the Phase 1A maximum);
+// anything else is a caller bug clamped away. The offset is applied
+// by draw() only when eligible (never while dizzy or error-latched).
+void setEyeOffsetPx(int8_t px);
+int8_t eyeOffsetPx();  // introspection (diagnostics / host tests)
 
 // ---- 0.6.0 Era Pet Mood System (pack-on behavior) ----
 
@@ -164,6 +190,17 @@ void onTouch(uint32_t now);
 // index is invalid (fail closed).
 bool preview(uint8_t idx, uint32_t now);
 void returnToDefault(uint32_t now);
+
+// ---- 0.7.2 (Fix 6) gyroscope Dizzy mood (shell-driven) ----
+// The shell's gyro rotation-gesture classifier (os::decideDizzyMoodAction
+// priority decision) calls these. While active, the dizzy face (the
+// pack's "glitch" expression, 17) is displayed and its rotating-style
+// Grrr repeats; when it ends, the previous/default mood returns and
+// its own sound behavior resumes. No-ops when the pack is disabled.
+// dizzyActive() reports whether the override currently owns the face.
+void enterDizzy(uint32_t now);
+void exitDizzy(uint32_t now);
+bool dizzyActive();
 
 // Mood engine plumbing (call once at boot, before first configure()).
 // rng: randomness source (firmware passes the hardware RNG; null

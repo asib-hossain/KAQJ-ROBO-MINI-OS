@@ -10,6 +10,10 @@
 //   6. expression vocabulary mirrors the wire schema (era_config)
 //   7. config parse: facePack optional/valid/invalid handling
 //   8. settings round-trip (face pack fields)
+//   9. P1 regression guard: every uint16_t offset equals its captured
+//      pre-conversion uint32_t golden value (1,361 offsets) and all
+//      1,336 rendered frames still hash identical to the golden
+//      bitmaps (FNV-1a) — flash optimization audit
 // 0.6.4 FIX 1: the FacesApp sections are RETIRED with the app — the
 // on-device selector was removed together with the duplicate face
 // menu rows. Resting-expression selection is now wire-only (website
@@ -21,6 +25,9 @@
 #include "net/era_config.h"
 #include "facepack/dasai_mochi.h"
 #include "os_core/settings_store.h"
+
+#include "dasai_golden_offsets.h"
+#include "dasai_golden_frame_checksums.h"
 
 #include "test_main.h"
 
@@ -67,6 +74,7 @@ void run_facepack_tests() {
     CHECK(clip.delayMs == 100);  // original cadence preserved
     CHECK(clip.pingPong == false);
     CHECK(clip.offs[0] == 0);
+    CHECK(clip.offs[clip.frames] < 65536);  // P1: payload fits uint16_t
     for (uint16_t f = 0; f < clip.frames; f++) {
       CHECK(clip.offs[f] < clip.offs[f + 1]);  // monotonic offsets
       // (a) decode into bufA
@@ -93,9 +101,13 @@ void run_facepack_tests() {
 
   // ---- 3. decoder fail-closed paths (doctored clips) ----
   {
+    // end beyond the clip's own data: a middle offset larger than the
+    // final offset must abort via the dataSize bound (P1: offsets are
+    // uint16_t, so the wild end is 0xFFFF — the absolute 64 KiB cap in
+    // the decoder stays as belt-and-braces for a future type change)
     DasaiClip bad = DASAI_CLIPS[0];
-    bad.frames = 2;
-    uint32_t offs[3] = {0, 5, 0xFFFFFFFFu};  // end beyond any sane data
+    bad.frames = 3;
+    uint16_t offs[4] = {0, 5, 0xFFFFu, 100};
     bad.offs = offs;
     memset(bufA, 0, sizeof(bufA));
     CHECK(!DasaiPlayer::applyFrame(bad, 1, bufA));
@@ -103,7 +115,7 @@ void run_facepack_tests() {
   {
     DasaiClip bad = DASAI_CLIPS[0];
     bad.frames = 1;
-    uint32_t offs[2] = {0, 4};  // run header claims more bytes than exist
+    uint16_t offs[2] = {0, 4};  // run header claims more bytes than exist
     bad.offs = offs;
     // da_default_data[0..3] = ff 00 0b 02 -> skip 255, write 0, skip 11,
     // then byte 0x02 claims 2 more bytes but the window ends -> underrun
@@ -117,7 +129,7 @@ void run_facepack_tests() {
     bad.frames = 1;
     static uint8_t over[] = {0xff, 0x00, 0xff, 0x00, 0xff, 0x00,
                              0xff, 0x00, 0x05, 0x00};
-    static uint32_t offs[2] = {0, (uint32_t)sizeof(over)};
+    static uint16_t offs[2] = {0, (uint16_t)sizeof(over)};
     bad.data = over;
     bad.offs = offs;
     memset(bufA, 0, sizeof(bufA));
@@ -130,7 +142,7 @@ void run_facepack_tests() {
     bad.frames = 1;
     static uint8_t over2[12] = {0xff, 0x00, 0xff, 0x00, 0xff, 0x00,
                                 0xff, 0x00, 0xff, 0x02, 0x00, 0x00};
-    static uint32_t offs2[2] = {0, (uint32_t)sizeof(over2)};
+    static uint16_t offs2[2] = {0, (uint16_t)sizeof(over2)};
     bad.data = over2;
     bad.offs = offs2;
     memset(bufA, 0, sizeof(bufA));
@@ -284,6 +296,49 @@ void run_facepack_tests() {
     os::OsSettings s2;
     CHECK(store.load(&s2));
     CHECK(s2.facePackIndex == 17);
+  }
+
+  // ---- 9. P1 regression guard: uint16_t offsets vs the captured
+  //         pre-conversion golden (flash optimization audit) ----
+  // The per-frame offset tables were narrowed from uint32_t to
+  // uint16_t (P1). These checks pin the conversion to the golden
+  // capture taken at d635af1 BEFORE the change:
+  //   - all 1,361 original uint32_t offsets (dasai_golden_offsets.h;
+  //     the golden side intentionally stays uint32_t);
+  //   - all 1,336 rendered frames re-decoded with the player's exact
+  //     accumulation semantics (buffer zeroed once, deltas applied)
+  //     and compared via FNV-1a against the golden bitmaps. The
+  //     offline BYTE-EXACT bitmap comparison (every 1,024-byte frame)
+  //     is scripts/gen_dasai_data.py verify.
+  {
+    uint32_t goldenCursor = 0;
+    uint32_t frameCursor = 0;
+    for (uint8_t c = 0; c < DASAI_EXPRESSION_COUNT; c++) {
+      const DasaiClip& clip = DASAI_CLIPS[c];
+      const uint16_t entries = dasai_golden::COUNTS[c];
+      CHECK(entries == clip.frames + 1);
+      for (uint16_t i = 0; i <= clip.frames; i++) {
+        // every converted uint16 offset equals its original uint32 value
+        CHECK((uint32_t)clip.offs[i] ==
+              dasai_golden::OFFSETS[goldenCursor + i]);
+      }
+      goldenCursor += entries;
+      // rendered bitmaps: decode the whole clip exactly like the
+      // player and compare each frame's FNV-1a hash to the golden.
+      memset(bufA, 0, sizeof(bufA));
+      for (uint16_t f = 0; f < clip.frames; f++) {
+        CHECK(DasaiPlayer::applyFrame(clip, f, bufA));
+        uint32_t h = 2166136261u;  // FNV-1a 32-bit offset basis
+        for (size_t i = 0; i < DASAI_FRAME_BUFFER_BYTES; i++) {
+          h ^= bufA[i];
+          h *= 16777619u;  // FNV-1a 32-bit prime
+        }
+        CHECK(h == dasai_golden::FRAME_FNV1A[frameCursor + f]);
+      }
+      frameCursor += clip.frames;
+    }
+    CHECK(goldenCursor == dasai_golden::OFFSET_COUNT);  // 1,361 offsets
+    CHECK(frameCursor == dasai_golden::FRAME_COUNT);    // 1,336 frames
   }
 
   // 0.6.4 FIX 1: the FacesApp preview/cycle/save flow and the

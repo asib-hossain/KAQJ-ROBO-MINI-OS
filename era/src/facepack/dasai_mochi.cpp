@@ -61,6 +61,13 @@ PackSupervisor::State g_super;
 PackError g_lastError = PackError::NONE;
 uint32_t g_watchdogRecoveries = 0;
 
+// Phase 1A cosmetic eye-follow: the horizontal pixel offset the shell
+// hands in (already computed by the pure EyeFollow mapper from the
+// gyro driver's read-only sample copy; clamped to the Phase 1A
+// [-2, +2] maximum here). Applied by draw() ONLY when eligible —
+// forced to 0 while dizzy or error-latched (freeze contract).
+int8_t g_eyeOffsetPx = 0;
+
 // startClip_: attempt to start a clip with exact supervisor + error
 // bookkeeping. Returns true when the player is running afterwards.
 bool startClip_(uint8_t expr, uint32_t now) {
@@ -227,9 +234,13 @@ void configure(bool enabled, uint8_t expressionIndex, uint32_t now) {
     g_mood.begin(now, g_index);
   } else if (changed) {
     // New resting selection: visible immediately (transient canceled);
-    // the new clip gets a clean supervisor slate.
+    // the new clip gets a clean supervisor slate. A dizzy override
+    // also ends here — a deliberate wire-side selection outranks the
+    // override (selection priority), and the new resting face must be
+    // visible at once.
     g_super = PackSupervisor::State{};
     g_lastError = PackError::NONE;
+    g_mood.exitDizzy(now);
     g_mood.setResting(g_index, now);
   } else {
     // Same selection re-applied (any unrelated settings save): never
@@ -281,6 +292,25 @@ bool preview(uint8_t idx, uint32_t now) {
 void returnToDefault(uint32_t now) {
   if (g_enabled) g_mood.returnToDefault(now);
 }
+
+// ---------------- 0.7.2 (Fix 6) dizzy override ----------------
+
+void enterDizzy(uint32_t now) {
+  if (g_enabled) g_mood.enterDizzy(now);
+  // The clip switch to the dizzy face happens in tick() (the render
+  // path ticks before draw), exactly like every other expression
+  // change; the engine's display-state sound cycle starts the DIZZY
+  // Grrr on that same tick.
+}
+
+void exitDizzy(uint32_t now) {
+  if (g_enabled) g_mood.exitDizzy(now);
+  // Idempotent when inactive or already cleared: the display-state
+  // authority on the next tick restores the persistent mood's own
+  // sound behavior (or silence).
+}
+
+bool dizzyActive() { return g_enabled && g_mood.dizzyActive(); }
 
 void expressionDisplayName(uint8_t idx, char* out, size_t cap) {
   if (out == nullptr || cap == 0) return;
@@ -380,8 +410,27 @@ void draw(Adafruit_GFX& gfx) {
   // expression names, no overlay text of any kind, no hold bar. The
   // animation owns the full display area; names live only in the wire
   // vocabulary (website/serial selection lists).
-  gfx.drawBitmap(0, 0, g_player.buffer(), 128, 64, 1);
+  //
+  // Phase 1A eye-follow: the whole frame paints at the cosmetic X
+  // offset (±1-2 px). Freeze gates: 0 while the dizzy override owns
+  // the face (the executor also keeps the mapper reset under the
+  // override — this is the render-side guarantee) and while the
+  // supervisor has latched the error state (handled by the early
+  // return above — the error pattern never shifts). drawBitmap clips
+  // out-of-range pixels, so a ±2 px shift just vacates 1-2 edge
+  // columns (they stay black from the fillScreen) and never wraps.
+  const int16_t off =
+      g_mood.dizzyActive() ? 0 : (int16_t)g_eyeOffsetPx;
+  gfx.drawBitmap(off, 0, g_player.buffer(), 128, 64, 1);
 }
+
+void setEyeOffsetPx(int8_t px) {
+  if (px > 2) px = 2;    // Phase 1A hard maximum (1-2 px translation)
+  if (px < -2) px = -2;
+  g_eyeOffsetPx = px;
+}
+
+int8_t eyeOffsetPx() { return g_eyeOffsetPx; }
 
 void faceDiagnostics(PackDiagnostics* out, uint32_t now) {
   if (out == nullptr) return;

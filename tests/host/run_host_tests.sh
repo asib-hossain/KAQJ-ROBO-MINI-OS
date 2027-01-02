@@ -29,6 +29,8 @@ tests/host/test_profiles.cpp
 tests/host/test_audio.cpp
 tests/host/test_touch.cpp
 tests/host/test_gyro.cpp
+tests/host/test_gyro_nav.cpp
+tests/host/test_startup_nav.cpp
 tests/host/test_menu.cpp
 tests/host/test_shell_nav.cpp
 tests/host/test_clock.cpp
@@ -36,6 +38,8 @@ tests/host/test_commands.cpp
 tests/host/test_game.cpp
 tests/host/test_settings.cpp
 tests/host/test_tune.cpp
+tests/host/test_dizzy_gyro.cpp
+tests/host/test_gyro_game.cpp
 tests/host/test_games_hub.cpp
 tests/host/test_timer.cpp
 tests/host/test_ui.cpp
@@ -43,6 +47,8 @@ tests/host/test_era_web.cpp
 tests/host/test_website_app.cpp
 tests/host/test_facepack.cpp
 tests/host/test_mood.cpp
+tests/host/test_emotion_sound.cpp
+tests/host/test_glance_eye_follow.cpp
 tests/host/test_face_062.cpp
 tests/host/test_single_engine.cpp
 era/src/os_config/brand_config.cpp
@@ -52,6 +58,7 @@ era/src/os_config/hardware_profile.cpp
 era/src/hal/audio_pwm.cpp
 era/src/hal/touch_decoder.cpp
 era/src/hal/gyro_math.cpp
+era/src/hal/gyro_dizzy.cpp
 era/src/hal/tune.cpp
 era/src/os_core/clock_model.cpp
 era/src/os_core/command_parser.cpp
@@ -63,9 +70,8 @@ era/src/apps/clock_app.cpp
 era/src/apps/game_app.cpp
 era/src/apps/sound_test_app.cpp
 era/src/apps/game_logic.cpp
+era/src/apps/gyro_game_logic.cpp
 era/src/apps/reaction_logic.cpp
-era/src/apps/tap_logic.cpp
-era/src/apps/memory_logic.cpp
 era/src/apps/timer_model.cpp
 era/src/apps/timer_app.cpp
 era/src/apps/games_hub.cpp
@@ -73,6 +79,7 @@ era/src/apps/settings_app.cpp
 era/src/apps/website_app.cpp
 era/src/facepack/dasai_mochi.cpp
 era/src/facepack/mood_engine.cpp
+era/src/facepack/eye_follow.cpp
 era/src/facepack/dasai_mochi_data.cpp
 era/src/ui/theme.cpp
 era/src/net/json_lite.cpp

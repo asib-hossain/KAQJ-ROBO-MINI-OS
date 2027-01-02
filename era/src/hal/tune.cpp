@@ -34,7 +34,7 @@ void TuneSequencer::tick(uint32_t now, AudioOutput& audio) {
 
   const TuneNote& n = notes_[idx_];
   if (n.hz != 0) {
-    audio.startTone(n.hz, n.ms, now);
+    audio.startTone(n.hz, n.ms, now, n.level);
   }
   noteEndAt_ = now + n.ms;
 }
