@@ -51,7 +51,13 @@ extern const char* const DASAI_EXPRESSION_NAMES[DASAI_EXPRESSION_COUNT];
 
 struct DasaiClip {
   const uint8_t* data;    // compressed frame runs (flash .rodata)
-  const uint32_t* offs;   // frames + 1 offsets; offs[last] == data size
+  const uint16_t* offs;   // frames + 1 offsets; offs[last] == data size
+                          // (uint16_t since the P1 flash optimization:
+                          //  every clip payload stays below 64 KiB —
+                          //  largest shipped clip is 31,664 bytes;
+                          //  dasai_mochi_data.cpp static_asserts it and
+                          //  scripts/gen_dasai_data.py enforces it on
+                          //  future regenerations)
   uint16_t frames;        // frame count
   uint16_t delayMs;       // per-frame display time (original: 100)
   bool pingPong;          // preserved flag; false for all 25 clips

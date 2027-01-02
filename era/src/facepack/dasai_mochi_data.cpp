@@ -97,7 +97,7 @@ const uint8_t kDefaultData[1511] = {
   0x20, 0xff, 0x00, 0x19, 0x00, 0xff, 0x00, 0x15, 0x01, 0x08, 0xff, 0x00, 0x74, 0x01, 0x08, 0x1b, 0x01, 0x80, 0x11, 0x01,
   0x02, 0x13, 0x01, 0x0f, 0x1c, 0x01, 0x20, 0xff, 0x00, 0x19, 0x00
 };
-const uint32_t kDefaultOffs[15] = {
+const uint16_t kDefaultOffs[15] = {
   0, 327, 439, 518, 545, 563, 799, 989, 1340, 1374, 1407, 1427, 1451, 1485, 1511
 };
 
@@ -361,7 +361,7 @@ const uint8_t kSmileData[5131] = {
   0x46, 0x00, 0xca, 0x02, 0x01, 0xf8, 0x40, 0x01, 0x10, 0x1f, 0x01, 0x08, 0xd8, 0x01, 0x01, 0x66, 0x01, 0x10, 0x1d, 0x01,
   0x80, 0x1b, 0x01, 0x04, 0x13, 0x01, 0x04, 0xff, 0x00, 0x46, 0x00
 };
-const uint32_t kSmileOffs[32] = {
+const uint16_t kSmileOffs[32] = {
   0, 360, 376, 754, 1042, 1232, 1768, 2223, 2404, 2554, 2717, 2924, 3054, 3118, 3226, 3249,
   3276, 3311, 3326, 3440, 3906, 4409, 4815, 4846, 4872, 4906, 4929, 4944, 4962, 5060, 5102, 5131
 };
@@ -594,7 +594,7 @@ const uint8_t kLaughData[4486] = {
   0x18, 0x01, 0x04, 0x08, 0x01, 0x01, 0x06, 0x01, 0x04, 0x76, 0x01, 0x40, 0x74, 0x01, 0x02, 0x3a, 0x01, 0x04, 0x17, 0x01,
   0x02, 0x2b, 0x01, 0x40, 0xe8, 0x00
 };
-const uint32_t kLaughOffs[28] = {
+const uint16_t kLaughOffs[28] = {
   0, 365, 480, 513, 540, 561, 575, 637, 1047, 1413, 1813, 2330, 2726, 2895, 2957, 3003,
   3060, 3115, 3134, 3172, 3206, 3255, 3683, 4097, 4409, 4431, 4447, 4486
 };
@@ -1043,7 +1043,7 @@ const uint8_t kLoveData[8805] = {
   0x37, 0x01, 0x10, 0xff, 0x00, 0x65, 0x01, 0x04, 0x0e, 0x01, 0x20, 0x0d, 0x01, 0x04, 0x1e, 0x01, 0x19, 0x32, 0x02, 0x09,
   0xc0, 0xff, 0x00, 0x18, 0x00
 };
-const uint32_t kLoveOffs[49] = {
+const uint16_t kLoveOffs[49] = {
   0, 359, 377, 408, 424, 660, 1085, 1623, 2186, 2605, 2811, 2955, 3074, 3170, 3268, 3385,
   3884, 4423, 4699, 5305, 5645, 5876, 5920, 5966, 6291, 6329, 6663, 7134, 7480, 7798, 8023, 8067,
   8096, 8125, 8162, 8195, 8242, 8278, 8304, 8323, 8348, 8375, 8408, 8443, 8477, 8514, 8726, 8774,
@@ -1460,7 +1460,7 @@ const uint8_t kSmirkData[8130] = {
   0x01, 0x04, 0x48, 0x01, 0x10, 0xdf, 0x01, 0x08, 0x1f, 0x01, 0x08, 0x06, 0x01, 0x40, 0x55, 0x01, 0x01, 0x22, 0x01, 0x80,
   0x16, 0x01, 0x01, 0x33, 0x01, 0x04, 0xff, 0x00, 0x09, 0x00
 };
-const uint32_t kSmirkOffs[60] = {
+const uint16_t kSmirkOffs[60] = {
   0, 361, 371, 769, 955, 1185, 1287, 1336, 1355, 1381, 1417, 1618, 1905, 2244, 2575, 2749,
   2769, 2783, 2807, 2840, 2979, 3276, 3485, 3698, 3920, 4134, 4337, 4537, 4729, 4908, 5083, 5228,
   5350, 5479, 5575, 5613, 5657, 5704, 5760, 5792, 5823, 5918, 6032, 6230, 6341, 6356, 6370, 6398,
@@ -2194,7 +2194,7 @@ const uint8_t kStarsData[14469] = {
   0x09, 0x01, 0x40, 0xa3, 0x02, 0x04, 0x40, 0x10, 0x01, 0x80, 0xff, 0x00, 0x57, 0x00, 0xd4, 0x02, 0x80, 0x40, 0x14, 0x01,
   0x40, 0xff, 0x00, 0xff, 0x00, 0xff, 0x00, 0x18, 0x00
 };
-const uint32_t kStarsOffs[73] = {
+const uint16_t kStarsOffs[73] = {
   0, 338, 350, 411, 444, 468, 502, 640, 664, 684, 717, 813, 921, 1060, 1125, 1153,
   1478, 1954, 2449, 2762, 2790, 2824, 2856, 2950, 3285, 3614, 3867, 3887, 3902, 3939, 3957, 4018,
   4331, 4889, 5471, 5926, 6129, 6349, 6626, 6864, 7115, 7376, 7625, 7915, 8220, 8555, 8846, 9192,
@@ -2714,7 +2714,7 @@ const uint8_t kAngryData[10172] = {
   0x01, 0x01, 0x02, 0x01, 0x04, 0x04, 0x01, 0x04, 0x08, 0x06, 0x7b, 0x00, 0x02, 0x00, 0x01, 0x80, 0x0c, 0x03, 0x01, 0x00,
   0x02, 0x0e, 0x02, 0x40, 0x08, 0x0e, 0x01, 0x05, 0xff, 0x00, 0x09, 0x00
 };
-const uint32_t kAngryOffs[33] = {
+const uint16_t kAngryOffs[33] = {
   0, 361, 384, 773, 1273, 1772, 2087, 2306, 2450, 2597, 2824, 3042, 3253, 3466, 3900, 4613,
   5260, 5592, 5722, 5984, 6301, 6614, 6898, 7237, 7971, 8820, 9380, 9723, 9756, 9790, 9802, 9814,
   10172
@@ -3234,7 +3234,7 @@ const uint8_t kCryingData[10214] = {
   0x03, 0x60, 0x3f, 0xff, 0x07, 0x04, 0x01, 0xff, 0xe0, 0x18, 0x02, 0x03, 0x60, 0x07, 0xf8, 0x08, 0x03, 0x04, 0x00, 0x0c,
   0x02, 0x01, 0xe0, 0x0e, 0x01, 0x02, 0x0e, 0x02, 0x3f, 0xf0, 0xff, 0x00, 0x18, 0x00
 };
-const uint32_t kCryingOffs[45] = {
+const uint16_t kCryingOffs[45] = {
   0, 362, 376, 563, 706, 1107, 1422, 1772, 2073, 2304, 2534, 2756, 2975, 3219, 3458, 3672,
   3875, 4066, 4289, 4509, 4728, 4958, 5187, 5434, 5659, 5862, 6080, 6303, 6529, 6735, 6946, 7156,
   7362, 7586, 7825, 8030, 8250, 8432, 8656, 8873, 9095, 9327, 9697, 9847, 10214
@@ -3628,7 +3628,7 @@ const uint8_t kSleepyData[7695] = {
   0x08, 0x15, 0x01, 0x01, 0x1f, 0x01, 0x02, 0x0b, 0x01, 0x02, 0x06, 0x01, 0x10, 0x56, 0x01, 0x80, 0x11, 0x01, 0x02, 0x2d,
   0x01, 0x80, 0x0f, 0x01, 0x80, 0x6f, 0x01, 0x40, 0x76, 0x01, 0x18, 0xff, 0x00, 0x26, 0x00
 };
-const uint32_t kSleepyOffs[83] = {
+const uint16_t kSleepyOffs[83] = {
   0, 364, 382, 394, 690, 792, 1093, 1342, 1364, 1477, 1542, 1563, 1636, 1744, 1874, 1962,
   2150, 2332, 2408, 2558, 2663, 2695, 2788, 2857, 2917, 2956, 3018, 3081, 3151, 3228, 3305, 3415,
   3545, 3648, 3758, 3863, 3909, 3986, 4065, 4118, 4190, 4252, 4344, 4443, 4497, 4607, 4667, 4736,
@@ -3804,7 +3804,7 @@ const uint8_t kSquintData[3266] = {
   0x40, 0x2a, 0x01, 0x02, 0x7c, 0x01, 0x01, 0x89, 0x01, 0x04, 0x5b, 0x01, 0x02, 0x10, 0x01, 0x02, 0x0e, 0x01, 0x80, 0x0c,
   0x01, 0x02, 0xff, 0x00, 0x3b, 0x00
 };
-const uint32_t kSquintOffs[34] = {
+const uint16_t kSquintOffs[34] = {
   0, 363, 401, 426, 441, 476, 510, 530, 601, 728, 944, 1184, 1388, 1521, 1598, 1622,
   1634, 1656, 1691, 1724, 1757, 1780, 1819, 1894, 1932, 2350, 2652, 2736, 2945, 2978, 2999, 3183,
   3231, 3266
@@ -4364,7 +4364,7 @@ const uint8_t kDistractedData[11018] = {
   0x06, 0x0e, 0x02, 0xff, 0xfc, 0x0e, 0x02, 0x1f, 0xf0, 0xff, 0x00, 0x18, 0x00, 0xff, 0x00, 0x06, 0x01, 0x40, 0x04, 0x02,
   0x40, 0x10, 0xff, 0x00, 0x4e, 0x01, 0x04, 0x0f, 0x01, 0x04, 0x2d, 0x02, 0x02, 0x80, 0xff, 0x00, 0x68, 0x00
 };
-const uint32_t kDistractedOffs[81] = {
+const uint16_t kDistractedOffs[81] = {
   0, 328, 354, 371, 498, 526, 543, 573, 594, 627, 876, 1194, 1522, 1865, 1967, 2055,
   2077, 2108, 2156, 2296, 2584, 2737, 2867, 2923, 2946, 3087, 3387, 3495, 3511, 3540, 3678, 3805,
   4067, 4319, 4349, 4380, 4417, 4438, 4478, 4506, 4548, 4594, 4692, 4841, 4991, 5178, 5340, 5499,
@@ -4592,7 +4592,7 @@ const uint8_t kLookleftData[4315] = {
   0x00, 0xba, 0x01, 0x04, 0x2f, 0x01, 0x80, 0x31, 0x01, 0x08, 0x36, 0x01, 0x40, 0x0f, 0x01, 0x40, 0x75, 0x01, 0x01, 0x6f,
   0x01, 0x01, 0x0e, 0x01, 0x03, 0x3d, 0x01, 0x04, 0x1d, 0x01, 0x04, 0xff, 0x00, 0x4c, 0x00
 };
-const uint32_t kLookleftOffs[24] = {
+const uint16_t kLookleftOffs[24] = {
   0, 364, 644, 662, 687, 712, 726, 756, 1143, 1574, 1986, 2342, 2379, 2399, 2432, 2458,
   2486, 2506, 2875, 3176, 3557, 3975, 4281, 4315
 };
@@ -4783,7 +4783,7 @@ const uint8_t kLookrightData[3654] = {
   0x60, 0x10, 0x01, 0xc0, 0x07, 0x03, 0xe0, 0x3e, 0x02, 0x02, 0x03, 0x40, 0x00, 0x10, 0x08, 0x03, 0x03, 0xf8, 0x01, 0x02,
   0x01, 0x80, 0x0d, 0x02, 0x80, 0x03, 0x0e, 0x02, 0x18, 0x08, 0xff, 0x00, 0x18, 0x00
 };
-const uint32_t kLookrightOffs[23] = {
+const uint16_t kLookrightOffs[23] = {
   0, 368, 400, 431, 445, 459, 485, 500, 530, 972, 1408, 1834, 1870, 1888, 1939, 1966,
   1980, 1995, 2334, 2714, 2875, 3295, 3654
 };
@@ -4945,7 +4945,7 @@ const uint8_t kLookdownData[3063] = {
   0x07, 0x01, 0x40, 0x75, 0x01, 0x80, 0x0d, 0x02, 0x08, 0x20, 0x0e, 0x01, 0x03, 0x04, 0x01, 0x40, 0x1d, 0x01, 0x18, 0xff,
   0x00, 0x56, 0x00
 };
-const uint32_t kLookdownOffs[28] = {
+const uint16_t kLookdownOffs[28] = {
   0, 361, 501, 756, 1221, 1390, 1520, 1535, 1546, 1558, 1576, 1598, 1644, 1768, 1845, 1982,
   2045, 2086, 2131, 2163, 2182, 2332, 2498, 2968, 2983, 2995, 3024, 3063
 };
@@ -5238,7 +5238,7 @@ const uint8_t kSneezeData[5698] = {
   0x80, 0x05, 0x01, 0x02, 0x60, 0x01, 0x10, 0xff, 0x00, 0x17, 0x03, 0x40, 0x00, 0x02, 0x21, 0x01, 0x80, 0x0f, 0x01, 0x20,
   0x24, 0x01, 0x80, 0x06, 0x01, 0x04, 0x11, 0x02, 0x80, 0x04, 0x20, 0x01, 0x80, 0x10, 0x01, 0x20, 0xe7, 0x00
 };
-const uint32_t kSneezeOffs[41] = {
+const uint16_t kSneezeOffs[41] = {
   0, 356, 383, 396, 410, 432, 656, 850, 1243, 1434, 1482, 1551, 1680, 1759, 1849, 1871,
   1927, 2023, 2174, 2393, 2642, 2776, 2983, 3408, 3953, 4183, 4389, 4429, 4458, 4494, 4531, 4768,
   5242, 5516, 5543, 5566, 5587, 5613, 5640, 5657, 5698
@@ -5416,7 +5416,7 @@ const uint8_t kShrinkData[3363] = {
   0x02, 0xff, 0x00, 0x0f, 0x01, 0x04, 0x0f, 0x01, 0x10, 0x0e, 0x01, 0x08, 0x2d, 0x01, 0x20, 0x04, 0x02, 0x02, 0x10, 0xff,
   0x00, 0x45, 0x00
 };
-const uint32_t kShrinkOffs[20] = {
+const uint16_t kShrinkOffs[20] = {
   0, 346, 653, 680, 690, 1067, 1440, 1676, 1755, 1796, 1833, 1855, 1907, 2179, 2601, 2887,
   3243, 3277, 3318, 3363
 };
@@ -5816,7 +5816,7 @@ const uint8_t kUpsidedownData[7825] = {
   0x08, 0x06, 0x61, 0xe0, 0x02, 0x00, 0x01, 0x80, 0x0c, 0x04, 0x01, 0x00, 0x01, 0x80, 0x0d, 0x02, 0x80, 0x02, 0x0e, 0x01,
   0x30, 0xff, 0x00, 0x19, 0x00
 };
-const uint32_t kUpsidedownOffs[49] = {
+const uint16_t kUpsidedownOffs[49] = {
   0, 362, 408, 587, 753, 1049, 1714, 2415, 2545, 2763, 2862, 2897, 2921, 2952, 2967, 2996,
   3024, 3145, 3420, 3564, 3897, 4055, 4080, 4092, 4134, 4166, 4217, 4253, 4280, 4316, 4339, 4365,
   4398, 4456, 4497, 4608, 4801, 4930, 5209, 5924, 6630, 6970, 7221, 7303, 7340, 7371, 7413, 7447,
@@ -6450,7 +6450,7 @@ const uint8_t kGlitchData[12478] = {
   0x80, 0x5f, 0x01, 0x80, 0x55, 0x01, 0x80, 0x19, 0x01, 0x80, 0x0c, 0x01, 0x02, 0x02, 0x01, 0x80, 0x0f, 0x01, 0x80, 0x04,
   0x01, 0x01, 0x0a, 0x01, 0x80, 0x0f, 0x01, 0x80, 0x30, 0x01, 0x02, 0x12, 0x01, 0x40, 0xff, 0x00, 0x36, 0x00
 };
-const uint32_t kGlitchOffs[46] = {
+const uint16_t kGlitchOffs[46] = {
   0, 294, 620, 949, 1076, 1111, 1135, 1153, 1174, 1216, 1333, 1535, 1886, 2212, 2308, 2392,
   2458, 2515, 2879, 3309, 3884, 4371, 4867, 5286, 5686, 6083, 6500, 6989, 7484, 7972, 8361, 8750,
   9161, 9636, 10127, 10513, 10707, 11026, 11265, 11346, 11421, 11502, 12046, 12366, 12430, 12478
@@ -7333,7 +7333,7 @@ const uint8_t kMusicData[17465] = {
   0x08, 0x08, 0xff, 0xe0, 0x02, 0x00, 0x01, 0x00, 0x1f, 0xf8, 0x0a, 0x03, 0x01, 0x80, 0x06, 0x0e, 0x02, 0x79, 0xf8, 0x0e,
   0x02, 0x1f, 0xe0, 0xf7, 0x00
 };
-const uint32_t kMusicOffs[65] = {
+const uint16_t kMusicOffs[65] = {
   0, 362, 387, 408, 521, 542, 581, 606, 628, 866, 1253, 1344, 1477, 1774, 2118, 2447,
   2808, 3172, 3391, 3647, 3963, 4309, 4530, 4821, 5082, 5373, 5655, 5906, 6215, 6530, 6852, 7148,
   7501, 7871, 8204, 8504, 8778, 9093, 9419, 9753, 10091, 10399, 10730, 11087, 11423, 11712, 12023, 12386,
@@ -8037,7 +8037,7 @@ const uint8_t kSakuraData[13853] = {
   0x01, 0x80, 0xff, 0x00, 0x4c, 0x00, 0xff, 0x00, 0x34, 0x01, 0x40, 0x15, 0x01, 0x02, 0x32, 0x01, 0x04, 0xe9, 0x01, 0x02,
   0x0c, 0x01, 0x10, 0x16, 0x01, 0x80, 0x5c, 0x01, 0x08, 0xff, 0x00, 0x19, 0x00
 };
-const uint32_t kSakuraOffs[58] = {
+const uint16_t kSakuraOffs[58] = {
   0, 365, 393, 413, 448, 484, 523, 774, 1193, 1486, 1983, 2319, 2615, 2962, 3249, 3553,
   3828, 4048, 4214, 4352, 4478, 4815, 4979, 5134, 5282, 5406, 5546, 5693, 5842, 6035, 6397, 6615,
   6890, 7212, 7525, 7967, 8459, 8953, 9409, 9879, 10201, 10476, 10902, 11501, 11833, 12106, 12253, 12382,
@@ -8830,7 +8830,7 @@ const uint8_t kRainbowData[15652] = {
   0x00, 0x30, 0x03, 0x07, 0x03, 0x01, 0xff, 0xe0, 0x02, 0x04, 0x01, 0x80, 0x0f, 0xfe, 0x08, 0x01, 0x04, 0x03, 0x01, 0x03,
   0x0e, 0x02, 0xc0, 0x0e, 0x0e, 0x02, 0x3f, 0xf8, 0xff, 0x00, 0x28, 0x00
 };
-const uint32_t kRainbowOffs[71] = {
+const uint16_t kRainbowOffs[71] = {
   0, 363, 410, 557, 598, 627, 652, 951, 1409, 1794, 2203, 2581, 2925, 3024, 3221, 3348,
   3416, 3544, 3819, 4219, 4783, 5229, 5699, 5971, 6098, 6578, 6660, 6761, 6901, 6999, 7093, 7210,
   7504, 7760, 8140, 8283, 8604, 8946, 9046, 9257, 9446, 9663, 9833, 10103, 10203, 10305, 10431, 10722,
@@ -9481,7 +9481,7 @@ const uint8_t kPoliceData[12782] = {
   0x03, 0xc0, 0x05, 0x40, 0x0a, 0x04, 0x07, 0xc0, 0x0f, 0xc0, 0x0c, 0x04, 0x07, 0xff, 0xff, 0x80, 0x0d, 0x02, 0xc0, 0x04,
   0xc7, 0x00
 };
-const uint32_t kPoliceOffs[47] = {
+const uint16_t kPoliceOffs[47] = {
   0, 391, 627, 735, 1089, 1330, 1432, 1507, 1530, 1803, 1939, 2497, 3150, 3663, 4035, 4327,
   4701, 4876, 5177, 5518, 5725, 6076, 6460, 6740, 6981, 7288, 7536, 7689, 8008, 8325, 8446, 8720,
   9030, 9199, 9442, 9742, 9976, 10190, 10508, 10760, 10943, 11278, 11580, 12138, 12265, 12398, 12782
@@ -11074,7 +11074,7 @@ const uint8_t kHeadlightsData[31664] = {
   0x01, 0x02, 0x03, 0x02, 0x18, 0x02, 0x0a, 0x03, 0x01, 0x00, 0x02, 0x02, 0x01, 0xa0, 0x0b, 0x02, 0x40, 0x04, 0x0e, 0x02,
   0x0f, 0xc0, 0xe6, 0x00
 };
-const uint32_t kHeadlightsOffs[155] = {
+const uint16_t kHeadlightsOffs[155] = {
   0, 362, 373, 390, 451, 807, 897, 1714, 1835, 1974, 2037, 2093, 2157, 2219, 2235, 2266,
   3103, 3192, 4037, 4257, 4337, 5129, 5224, 6018, 6074, 6117, 6187, 6215, 6460, 6558, 6951, 7419,
   7804, 8218, 8540, 8864, 9064, 9174, 9248, 9287, 9320, 9360, 9391, 9554, 10550, 11216, 11638, 11796,
@@ -11829,7 +11829,7 @@ const uint8_t kRevsData[14762] = {
   0xca, 0x02, 0x03, 0x04, 0x07, 0x01, 0x02, 0x31, 0x01, 0x02, 0x03, 0x01, 0x01, 0x7b, 0x01, 0x01, 0xff, 0x00, 0xff, 0x00,
   0x7c, 0x00
 };
-const uint32_t kRevsOffs[98] = {
+const uint16_t kRevsOffs[98] = {
   0, 362, 659, 1092, 1561, 1864, 2054, 2193, 2418, 2811, 3045, 3182, 3271, 3443, 3607, 3761,
   3865, 4002, 4122, 4276, 4416, 4468, 4660, 4848, 4973, 5125, 5279, 5407, 5502, 5561, 5632, 5673,
   5710, 5799, 5856, 5941, 6085, 6202, 6321, 6406, 6471, 6572, 6712, 6850, 6998, 7168, 7349, 7520,
@@ -12360,7 +12360,7 @@ const uint8_t kPongData[10356] = {
   0x02, 0x03, 0x04, 0x20, 0x20, 0x00, 0x40, 0x06, 0x01, 0x01, 0x02, 0x01, 0x02, 0x03, 0x02, 0x18, 0x01, 0x08, 0x03, 0x7c,
   0x80, 0x01, 0x0f, 0x02, 0x01, 0x80, 0x0f, 0x01, 0x60, 0x10, 0x01, 0xc0, 0xff, 0x00, 0x18, 0x00
 };
-const uint32_t kPongOffs[103] = {
+const uint16_t kPongOffs[103] = {
   0, 347, 366, 391, 401, 428, 522, 562, 611, 670, 727, 803, 885, 962, 1040, 1136,
   1237, 1310, 1507, 1687, 1880, 2007, 2099, 2192, 2286, 2355, 2417, 2461, 2512, 2695, 3011, 3262,
   3481, 3697, 3839, 4007, 4153, 4277, 4388, 4450, 4497, 4543, 4587, 4657, 4719, 4779, 4835, 4897,
@@ -12426,5 +12426,62 @@ const char* const DASAI_EXPRESSION_NAMES[DASAI_EXPRESSION_COUNT] = {
     "revs",
     "pong",
 };
+
+// ---- P1 compile-time bounds validation (flash optimization audit) ----
+// The per-frame offset tables are uint16_t (uint32_t before P1): the
+// last offset of a clip equals its compressed data size, so every
+// payload must stay below 64 KiB or the offsets would silently
+// truncate. Fail the build instead. scripts/gen_dasai_data.py
+// enforces the same bound while encoding; the host tests re-check it.
+static_assert(sizeof(kDefaultData) <= 0xFFFFu,
+              "default: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kSmileData) <= 0xFFFFu,
+              "smile: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kLaughData) <= 0xFFFFu,
+              "laugh: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kLoveData) <= 0xFFFFu,
+              "love: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kSmirkData) <= 0xFFFFu,
+              "smirk: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kStarsData) <= 0xFFFFu,
+              "stars: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kAngryData) <= 0xFFFFu,
+              "angry: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kCryingData) <= 0xFFFFu,
+              "crying: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kSleepyData) <= 0xFFFFu,
+              "sleepy: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kSquintData) <= 0xFFFFu,
+              "squint: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kDistractedData) <= 0xFFFFu,
+              "distracted: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kLookleftData) <= 0xFFFFu,
+              "look-left: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kLookrightData) <= 0xFFFFu,
+              "look-right: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kLookdownData) <= 0xFFFFu,
+              "look-down: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kSneezeData) <= 0xFFFFu,
+              "sneeze: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kShrinkData) <= 0xFFFFu,
+              "shrink: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kUpsidedownData) <= 0xFFFFu,
+              "upside-down: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kGlitchData) <= 0xFFFFu,
+              "glitch: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kMusicData) <= 0xFFFFu,
+              "music: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kSakuraData) <= 0xFFFFu,
+              "sakura: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kRainbowData) <= 0xFFFFu,
+              "rainbow: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kPoliceData) <= 0xFFFFu,
+              "police: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kHeadlightsData) <= 0xFFFFu,
+              "headlights: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kRevsData) <= 0xFFFFu,
+              "revs: clip data outgrew uint16_t offsets (P1)");
+static_assert(sizeof(kPongData) <= 0xFFFFu,
+              "pong: clip data outgrew uint16_t offsets (P1)");
 
 }  // namespace facepack
